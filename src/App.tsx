@@ -1,0 +1,1080 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppSettings,
+  ClientSummary,
+  DateGroupSummary,
+  FilterState,
+  OrganizeResult,
+  ProjectSummary,
+  RenameFileItemRequest,
+  ScannedFile,
+  ScannedFolder,
+  WorkspaceScanResult,
+} from './shared/types';
+import {
+  buildWorkspaceHierarchy,
+  hasActiveFilters,
+  searchWorkspace,
+} from './shared/hierarchy';
+import { Sidebar } from './components/Sidebar';
+import { BreadcrumbItem, TopBar } from './components/TopBar';
+import { WelcomeScreen } from './components/WelcomeScreen';
+import { HomeDashboard } from './components/HomeDashboard';
+import { ClientGrid } from './components/ClientGrid';
+import { ProjectGrid } from './components/ProjectGrid';
+import { DateGrid } from './components/DateGrid';
+import { FileBrowser } from './components/FileBrowser';
+import { FolderView } from './components/FolderView';
+import { UncategorizedView } from './components/UncategorizedView';
+import { SearchResultsView } from './components/SearchResultsView';
+import { ContextMenu, ContextMenuState } from './components/ContextMenu';
+import { NewFolderModal } from './components/NewFolderModal';
+import {
+  NamingAssistantModal,
+  NamingAssistantPayload,
+} from './components/NamingAssistantModal';
+import { SettingsView } from './components/SettingsView';
+import { ToastContainer, ToastItem } from './components/ToastContainer';
+import { TitleBar } from './components/TitleBar';
+
+type NavRoute =
+  | { kind: 'home' }
+  | { kind: 'clients' }
+  | { kind: 'client'; clientId: string }
+  | { kind: 'project'; clientId: string; projectId: string }
+  | { kind: 'date'; clientId: string; projectId: string; dateStr: string }
+  | {
+      kind: 'folder';
+      folderPath: string;
+      contextClientId?: string;
+      contextProjectId?: string;
+    }
+  | {
+      kind: 'uncategorized';
+      scope: 'project' | 'client' | 'root';
+      clientId?: string;
+      projectId?: string;
+    }
+  | { kind: 'settings' };
+
+const FALLBACK_SETTINGS: AppSettings = {
+  lastRootDir: null,
+  recentRootDirs: [],
+  designerMappings: {},
+  folderTemplates: [
+    {
+      id: 'standard-project',
+      name: 'Standard Project Folders',
+      folders: ['01_Source', '02_Exports', '03_Assets', '04_References'],
+    },
+  ],
+  activeTemplateId: 'standard-project',
+  defaultViewMode: 'grouped',
+  defaultLayout: 'grid',
+};
+
+function normalizePathKey(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+export const App: React.FC = () => {
+  const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
+  const [scanResult, setScanResult] = useState<WorkspaceScanResult | null>(null);
+  const [isBooting, setIsBooting] = useState(true);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isWatching, setIsWatching] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+
+  const [route, setRoute] = useState<NavRoute>({ kind: 'home' });
+  const [filters, setFilters] = useState<FilterState>({
+    search: '',
+    designer: '',
+    fileType: '',
+    date: '',
+  });
+  const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('grouped');
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const [dimensionFilter, setDimensionFilter] = useState<string>('');
+
+  // Overlays & modals
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [newFolderDir, setNewFolderDir] = useState<string | null>(null);
+  const [namingPayload, setNamingPayload] = useState<NamingAssistantPayload | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  // Coalesce concurrent scans triggered by rapid filesystem events
+  const activeRootRef = useRef<string | null>(null);
+  const scanInFlightRef = useRef(false);
+  const rescanPendingRef = useRef(false);
+
+  const pushToast = useCallback(
+    (toast: Omit<ToastItem, 'id'>, durationMs?: number) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+
+      const ttl = durationMs ?? (toast.organizeOp ? 14000 : 4500);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, ttl);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const performScan = useCallback(
+    async (rootDir: string, silent = false, forceRefresh = false) => {
+      if (scanInFlightRef.current) {
+        rescanPendingRef.current = true;
+        return;
+      }
+
+      scanInFlightRef.current = true;
+      if (!silent) {
+        setIsScanning(true);
+      }
+
+      try {
+        const result = await window.kimp.scanWorkspace(rootDir, forceRefresh);
+        setScanResult(result);
+        setBootError(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to scan selected directory.';
+        setBootError(msg);
+        if (!silent) {
+          pushToast({ tone: 'error', title: 'Workspace scan failed', detail: msg });
+        }
+      } finally {
+        scanInFlightRef.current = false;
+        if (!silent) {
+          setIsScanning(false);
+        }
+
+        if (rescanPendingRef.current && activeRootRef.current) {
+          rescanPendingRef.current = false;
+          void performScan(activeRootRef.current, true, true);
+        }
+      }
+    },
+    [pushToast]
+  );
+
+  const openWorkspaceRoot = useCallback(
+    async (rootDir: string, persist = true) => {
+      activeRootRef.current = rootDir;
+      setRoute({ kind: 'home' });
+      setFilters({ search: '', designer: '', fileType: '', date: '' });
+
+      try {
+        await performScan(rootDir, false);
+        await window.kimp.startWatching(rootDir);
+        setIsWatching(true);
+        if (persist) {
+          const updated = await window.kimp.updateSettings({ lastRootDir: rootDir });
+          setSettings(updated);
+        }
+      } catch (err) {
+        activeRootRef.current = null;
+        setIsWatching(false);
+        setScanResult(null);
+        setBootError(
+          err instanceof Error
+            ? err.message
+            : 'Could not open that folder. Please select an existing directory.'
+        );
+      }
+    },
+    [performScan]
+  );
+
+  // Boot: load settings and reopen last workspace if available
+  useEffect(() => {
+    let mounted = true;
+
+    async function init() {
+      if (typeof window.kimp === 'undefined') {
+        setIsBooting(false);
+        return;
+      }
+
+      try {
+        const loaded = await window.kimp.getSettings();
+        if (!mounted) return;
+        setSettings(loaded);
+        setViewMode(loaded.defaultViewMode);
+        setLayout(loaded.defaultLayout);
+
+        if (loaded.lastRootDir) {
+          try {
+            activeRootRef.current = loaded.lastRootDir;
+            const res = await window.kimp.scanWorkspace(loaded.lastRootDir);
+            if (!mounted) return;
+            setScanResult(res);
+            await window.kimp.startWatching(loaded.lastRootDir);
+            if (mounted) setIsWatching(true);
+          } catch {
+            if (!mounted) return;
+            activeRootRef.current = null;
+            setScanResult(null);
+            setBootError(
+              `Previously opened folder could not be found: ${loaded.lastRootDir}`
+            );
+          }
+        }
+      } finally {
+        if (mounted) setIsBooting(false);
+      }
+    }
+
+    void init();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Subscribe to chokidar live filesystem changes
+  useEffect(() => {
+    if (typeof window.kimp === 'undefined') return;
+    return window.kimp.onWorkspaceChanged((payload) => {
+      if (
+        activeRootRef.current &&
+        normalizePathKey(payload.rootDir) === normalizePathKey(activeRootRef.current)
+      ) {
+        void performScan(activeRootRef.current, true, true);
+      }
+    });
+  }, [performScan]);
+
+  // Derived hierarchy
+  const hierarchy = useMemo(
+    () => (scanResult ? buildWorkspaceHierarchy(scanResult) : null),
+    [scanResult]
+  );
+
+  const activeTemplate = useMemo(() => {
+    return (
+      settings.folderTemplates.find((t) => t.id === settings.activeTemplateId) ??
+      settings.folderTemplates[0]
+    );
+  }, [settings]);
+
+  // Resolve current entities from route
+  const activeClient: ClientSummary | null = useMemo(() => {
+    if (!hierarchy) return null;
+    if (
+      route.kind === 'client' ||
+      route.kind === 'project' ||
+      route.kind === 'date'
+    ) {
+      return hierarchy.clients.find((c) => c.id === route.clientId) ?? null;
+    }
+    if (route.kind === 'uncategorized' && route.clientId) {
+      return hierarchy.clients.find((c) => c.id === route.clientId) ?? null;
+    }
+    if (route.kind === 'folder' && route.contextClientId) {
+      return hierarchy.clients.find((c) => c.id === route.contextClientId) ?? null;
+    }
+    return null;
+  }, [hierarchy, route]);
+
+  const activeProject: ProjectSummary | null = useMemo(() => {
+    if (!activeClient) return null;
+    if (route.kind === 'project' || route.kind === 'date') {
+      return activeClient.projects.find((p) => p.id === route.projectId) ?? null;
+    }
+    if (route.kind === 'uncategorized' && route.projectId) {
+      return activeClient.projects.find((p) => p.id === route.projectId) ?? null;
+    }
+    if (route.kind === 'folder' && route.contextProjectId) {
+      return activeClient.projects.find((p) => p.id === route.contextProjectId) ?? null;
+    }
+    return null;
+  }, [activeClient, route]);
+
+  const activeDateGroup: DateGroupSummary | null = useMemo(() => {
+    if (!activeProject || route.kind !== 'date') return null;
+    return activeProject.dates.find((d) => d.dateStr === route.dateStr) ?? null;
+  }, [activeProject, route]);
+
+  const activeFolder: ScannedFolder | null = useMemo(() => {
+    if (!hierarchy || route.kind !== 'folder') return null;
+    return hierarchy.folderMap.get(normalizePathKey(route.folderPath)) ?? null;
+  }, [hierarchy, route]);
+
+  // Gracefully fall back if a folder/date/project disappeared due to live disk edits
+  useEffect(() => {
+    if (!hierarchy) return;
+    if (route.kind === 'client' && !activeClient) {
+      setRoute({ kind: 'home' });
+    } else if (route.kind === 'project' && (!activeClient || !activeProject)) {
+      setRoute(activeClient ? { kind: 'client', clientId: activeClient.id } : { kind: 'home' });
+    } else if (route.kind === 'date' && (!activeClient || !activeProject || !activeDateGroup)) {
+      if (activeClient && activeProject) {
+        setRoute({ kind: 'project', clientId: activeClient.id, projectId: activeProject.id });
+      } else if (activeClient) {
+        setRoute({ kind: 'client', clientId: activeClient.id });
+      } else {
+        setRoute({ kind: 'home' });
+      }
+    } else if (route.kind === 'uncategorized') {
+      if (route.scope === 'project' && (!activeClient || !activeProject)) {
+        setRoute(
+          activeClient ? { kind: 'client', clientId: activeClient.id } : { kind: 'home' }
+        );
+      } else if (route.scope === 'client' && !activeClient) {
+        setRoute({ kind: 'home' });
+      }
+    } else if (route.kind === 'folder' && !activeFolder) {
+      if (activeClient && activeProject) {
+        setRoute({ kind: 'project', clientId: activeClient.id, projectId: activeProject.id });
+      } else if (activeClient) {
+        setRoute({ kind: 'client', clientId: activeClient.id });
+      } else {
+        setRoute({ kind: 'home' });
+      }
+    }
+  }, [hierarchy, route, activeClient, activeProject, activeDateGroup, activeFolder]);
+
+  // Search / Filter results
+  const filtersAreActive = hasActiveFilters(filters);
+  const searchResults = useMemo(() => {
+    if (!hierarchy || !scanResult || !filtersAreActive) return null;
+    return searchWorkspace(hierarchy, scanResult.files, filters, settings.designerMappings);
+  }, [hierarchy, scanResult, filtersAreActive, filters, settings.designerMappings]);
+
+  // Build Breadcrumb trail
+  const breadcrumbs: BreadcrumbItem[] = useMemo(() => {
+    if (route.kind === 'home' && !filtersAreActive) {
+      return [{ label: 'Home' }];
+    }
+
+    const items: BreadcrumbItem[] = [
+      {
+        label: 'Home',
+        onClick: () => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'home' });
+        },
+      },
+    ];
+
+    if (route.kind === 'settings') {
+      items.push({ label: 'Settings & Profiles' });
+      return items;
+    }
+
+    if (filtersAreActive) {
+      items.push({ label: 'Filtered Results' });
+      return items;
+    }
+
+    items.push({
+      label: 'All Clients',
+      onClick:
+        route.kind === 'clients'
+          ? undefined
+          : () => {
+              setFilters({ search: '', designer: '', fileType: '', date: '' });
+              setRoute({ kind: 'clients' });
+            },
+    });
+
+    if (activeClient) {
+      items.push({
+        label: activeClient.name,
+        onClick: () => setRoute({ kind: 'client', clientId: activeClient.id }),
+      });
+    }
+
+    if (activeProject) {
+      items.push({
+        label: activeProject.name,
+        onClick: () =>
+          setRoute({
+            kind: 'project',
+            clientId: activeClient!.id,
+            projectId: activeProject.id,
+          }),
+      });
+    }
+
+    if (activeDateGroup) {
+      items.push({ label: activeDateGroup.dateStr });
+    }
+
+    if (route.kind === 'uncategorized') {
+      items.push({ label: 'Uncategorized Files' });
+    }
+
+    if (route.kind === 'folder' && activeFolder && hierarchy) {
+      // Append nested folder segments relative to context folder (or root)
+      const baseDir = activeProject?.folderPath ?? activeClient?.folderPath ?? hierarchy.rootDir;
+      const baseNorm = normalizePathKey(baseDir);
+      const targetNorm = normalizePathKey(activeFolder.fullPath);
+
+      if (targetNorm.startsWith(`${baseNorm}/`)) {
+        const tail = activeFolder.fullPath
+          .slice(baseDir.replace(/[\\/]+$/, '').length + 1)
+          .split(/[\\/]/)
+          .filter(Boolean);
+        let running = baseDir.replace(/[\\/]+$/, '');
+        const sep = baseDir.includes('\\') ? '\\' : '/';
+        tail.forEach((seg, idx) => {
+          running = `${running}${sep}${seg}`;
+          const capturedPath = running;
+          items.push({
+            label: seg,
+            onClick:
+              idx < tail.length - 1
+                ? () =>
+                    setRoute({
+                      kind: 'folder',
+                      folderPath: capturedPath,
+                      contextClientId: route.contextClientId,
+                      contextProjectId: route.contextProjectId,
+                    })
+                : undefined,
+          });
+        });
+      } else {
+        items.push({ label: activeFolder.name });
+      }
+    }
+
+    return items;
+  }, [
+    route,
+    filtersAreActive,
+    activeClient,
+    activeProject,
+    activeDateGroup,
+    activeFolder,
+    hierarchy,
+  ]);
+
+  // Handlers
+  const handleSelectRootFolder = async () => {
+    const picked = await window.kimp.selectRootFolder();
+    if (picked) {
+      await openWorkspaceRoot(picked, true);
+    }
+  };
+
+  const handleUpdateSettings = async (partial: Partial<AppSettings>) => {
+    const updated = await window.kimp.updateSettings(partial);
+    setSettings(updated);
+    if (partial.defaultViewMode) setViewMode(partial.defaultViewMode);
+    if (partial.defaultLayout) setLayout(partial.defaultLayout);
+    pushToast({ tone: 'success', title: 'Settings saved' }, 2500);
+  };
+
+  const handleOpenFile = async (file: ScannedFile) => {
+    const res = await window.kimp.openFile(file.fullPath);
+    if (!res.ok) {
+      pushToast({
+        tone: 'error',
+        title: `Could not open ${file.name}`,
+        detail: res.error,
+      });
+    }
+  };
+
+  const handleRevealInExplorer = async (file: ScannedFile) => {
+    await window.kimp.revealInExplorer(file.fullPath);
+  };
+
+  const handleOpenFolderInExplorer = async (folderPath: string) => {
+    const res = await window.kimp.openFolderInExplorer(folderPath);
+    if (!res.ok) {
+      pushToast({
+        tone: 'error',
+        title: 'Could not open folder',
+        detail: res.error,
+      });
+    }
+  };
+
+  const handleCopyFormattedName = async (file: ScannedFile) => {
+    const lastDot = file.name.lastIndexOf('.');
+    const nameWithoutExt = lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
+    await window.kimp.copyToClipboard(nameWithoutExt);
+    pushToast({
+      tone: 'success',
+      title: 'Copied filename to clipboard',
+      detail: nameWithoutExt,
+    });
+  };
+
+  const handleCreateFolder = async (parentDir: string, folderName: string) => {
+    const res = await window.kimp.createFolder(parentDir, folderName);
+    if (activeRootRef.current) {
+      await performScan(activeRootRef.current, true);
+    }
+    pushToast({
+      tone: res.alreadyExisted ? 'info' : 'success',
+      title: res.alreadyExisted
+        ? `Folder "${res.name}" already exists`
+        : `Created folder "${res.name}"`,
+    });
+  };
+
+  const handleCreateTemplateFolders = async (parentDir: string) => {
+    try {
+      const res = await window.kimp.createTemplateFolders(
+        parentDir,
+        activeTemplate.folders
+      );
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, true);
+      }
+      if (res.created.length === 0) {
+        pushToast({
+          tone: 'info',
+          title: 'All standard project folders already exist',
+          detail: res.existed.join(', '),
+        });
+      } else {
+        pushToast({
+          tone: 'success',
+          title: `Created ${res.created.length} standard ${
+            res.created.length === 1 ? 'folder' : 'folders'
+          }`,
+          detail: res.created.join(', '),
+        });
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Failed to create template folders',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleOrganizeByFileType = async (directory: string) => {
+    try {
+      const result = await window.kimp.organizeByFileType(directory);
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, true);
+      }
+
+      if (result.moves.length === 0) {
+        pushToast({
+          tone: 'info',
+          title: 'No loose files to organize in this folder',
+        });
+        return;
+      }
+
+      const folders = Object.keys(result.folderCounts).sort();
+      const folderPhrase =
+        folders.length === 1
+          ? `${folders[0]} folder`
+          : folders.length === 2
+            ? `${folders[0]} and ${folders[1]} folders`
+            : `${folders.slice(0, -1).join(', ')}, and ${folders[folders.length - 1]} folders`;
+
+      const detailParts: string[] = [];
+      if (result.collisionCount > 0) {
+        detailParts.push(
+          `${result.collisionCount} name ${
+            result.collisionCount === 1 ? 'collision' : 'collisions'
+          } safely suffixed`
+        );
+      }
+
+      pushToast({
+        tone: 'success',
+        title: `Organized ${result.moves.length} ${
+          result.moves.length === 1 ? 'file' : 'files'
+        } into ${folderPhrase}`,
+        detail: detailParts.length > 0 ? detailParts.join(' · ') : undefined,
+        organizeOp: result,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Organize by File Type failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleUndoOrganize = async (toastId: string, operation: OrganizeResult) => {
+    dismissToast(toastId);
+    try {
+      const undoRes = await window.kimp.undoOrganize(operation);
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, true);
+      }
+      pushToast({
+        tone: 'success',
+        title: `Restored ${undoRes.restoredCount} ${
+          undoRes.restoredCount === 1 ? 'file' : 'files'
+        }`,
+        detail:
+          undoRes.removedFolders.length > 0
+            ? `Cleaned up ${undoRes.removedFolders.length} empty ${
+                undoRes.removedFolders.length === 1 ? 'folder' : 'folders'
+              }`
+            : undefined,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Undo failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleApplyNamingAssistant = async (items: RenameFileItemRequest[]) => {
+    const res = await window.kimp.renameFilesWithAssistant(items);
+    if (activeRootRef.current) {
+      await performScan(activeRootRef.current, true);
+    }
+    pushToast({
+      tone: 'success',
+      title: `Formatted ${res.length} ${res.length === 1 ? 'asset' : 'assets'}`,
+      detail: res.length === 1 ? res[0].newName : undefined,
+    });
+  };
+
+  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) => {
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY, file });
+  };
+
+  const canvaProjectIdSet = useMemo(
+    () => new Set(settings.canvaProjectIds ?? []),
+    [settings.canvaProjectIds]
+  );
+
+  const handleToggleCanvaProject = useCallback(
+    async (projectId: string) => {
+      const current = settings.canvaProjectIds ?? [];
+      const exists = current.includes(projectId);
+      const next = exists
+        ? current.filter((id) => id !== projectId)
+        : [...current, projectId];
+
+      setSettings((prev) => ({ ...prev, canvaProjectIds: next }));
+      try {
+        const updated = await window.kimp.updateSettings({ canvaProjectIds: next });
+        setSettings(updated);
+      } catch (err) {
+        pushToast({
+          tone: 'error',
+          title: 'Failed to save Canva label',
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+    [settings.canvaProjectIds, pushToast]
+  );
+
+  // Loading state
+  if (isBooting) {
+    return (
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+        <TitleBar />
+        <div className="flex flex-1 items-center justify-center">
+          <div className="rounded-[12px] bg-white px-8 py-6 text-center">
+            <p className="text-sm font-bold text-[#055949]">Loading workspace…</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Empty / Welcome Screen when no root folder is loaded
+  if (!hierarchy) {
+    return (
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+        <TitleBar />
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <WelcomeScreen
+            recentDirs={settings.recentRootDirs}
+            errorMessage={bootError}
+            onSelectRootFolder={handleSelectRootFolder}
+            onOpenRecentDir={(dir) => void openWorkspaceRoot(dir, true)}
+          />
+        </div>
+        <ToastContainer
+          toasts={toasts}
+          onDismiss={dismissToast}
+          onUndoOrganize={handleUndoOrganize}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+      <TitleBar />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Fixed Left Sidebar */}
+      <Sidebar
+        hierarchy={hierarchy}
+        activeKind={route.kind}
+        activeClientId={activeClient?.id}
+        isWatching={isWatching}
+        onGoHome={() => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'home' });
+        }}
+        onGoAllClients={() => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'clients' });
+        }}
+        onSelectClient={(client) => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'client', clientId: client.id });
+        }}
+        onSelectRootFolder={handleSelectRootFolder}
+        onOpenSettings={() => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'settings' });
+        }}
+      />
+
+      {/* Right Main Area */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TopBar
+          breadcrumbs={breadcrumbs}
+          hierarchy={hierarchy}
+          filters={filters}
+          designerMappings={settings.designerMappings}
+          isScanning={isScanning}
+          onChangeFilters={(next) => {
+            if (route.kind === 'settings' && hasActiveFilters(next)) {
+              setRoute({ kind: 'home' });
+            }
+            setFilters(next);
+          }}
+          onRefresh={() => {
+            if (activeRootRef.current) {
+              void performScan(activeRootRef.current, false, true);
+            }
+          }}
+        />
+
+        {/* Scrollable Content Canvas */}
+        <main className="flex-1 overflow-y-auto px-7 pb-10 pt-2">
+          {route.kind === 'settings' ? (
+            <SettingsView
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+            />
+          ) : filtersAreActive && searchResults ? (
+            <SearchResultsView
+              clients={searchResults.clients}
+              projects={searchResults.projects}
+              files={searchResults.files}
+              designerMappings={settings.designerMappings}
+              layout={layout}
+              onChangeLayout={setLayout}
+              onSelectClient={(client) => {
+                setFilters({ search: '', designer: '', fileType: '', date: '' });
+                setRoute({ kind: 'client', clientId: client.id });
+              }}
+              onSelectProject={(clientName, project) => {
+                setFilters({ search: '', designer: '', fileType: '', date: '' });
+                setRoute({
+                  kind: 'project',
+                  clientId: clientName.toLowerCase(),
+                  projectId: project.id,
+                });
+              }}
+              onOpenFile={handleOpenFile}
+              onFileContextMenu={handleFileContextMenu}
+              onOpenNamingAssistant={(file) =>
+                setNamingPayload({
+                  sourcePaths: [file.fullPath],
+                  targetDir: file.parentDir,
+                  defaultClientName: file.parsed?.clientName,
+                  defaultProjectName: file.parsed?.projectName,
+                  isExternalDrop: false,
+                })
+              }
+            />
+          ) : route.kind === 'home' ? (
+            <HomeDashboard
+              hierarchy={hierarchy}
+              allFiles={scanResult?.files ?? []}
+              designerMappings={settings.designerMappings}
+              onSelectClient={(client) =>
+                setRoute({ kind: 'client', clientId: client.id })
+              }
+              onSelectProject={(clientId, project) =>
+                setRoute({
+                  kind: 'project',
+                  clientId,
+                  projectId: project.id,
+                })
+              }
+              onViewAllClients={() => setRoute({ kind: 'clients' })}
+              onOpenRootUncategorized={() =>
+                setRoute({ kind: 'uncategorized', scope: 'root' })
+              }
+              onFilterByFileType={(extUpper) =>
+                setFilters({ search: '', designer: '', fileType: extUpper, date: '' })
+              }
+              onFilterByDesigner={(code) =>
+                setFilters({ search: '', designer: code, fileType: '', date: '' })
+              }
+              onSelectRootFolder={handleSelectRootFolder}
+              onOpenFolderInExplorer={handleOpenFolderInExplorer}
+            />
+          ) : route.kind === 'clients' ? (
+            <ClientGrid
+              hierarchy={hierarchy}
+              designerMappings={settings.designerMappings}
+              onSelectClient={(client) =>
+                setRoute({ kind: 'client', clientId: client.id })
+              }
+              onOpenUncategorized={() =>
+                setRoute({ kind: 'uncategorized', scope: 'root' })
+              }
+              onSelectRootFolder={handleSelectRootFolder}
+              onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onOrganizeByFileType={handleOrganizeByFileType}
+            />
+          ) : route.kind === 'client' && activeClient ? (
+            <ProjectGrid
+              client={activeClient}
+              hierarchy={hierarchy}
+              designerMappings={settings.designerMappings}
+              activeTemplate={activeTemplate}
+              onSelectProject={(project) =>
+                setRoute({
+                  kind: 'project',
+                  clientId: activeClient.id,
+                  projectId: project.id,
+                })
+              }
+              onSelectFolder={(folder) =>
+                setRoute({
+                  kind: 'folder',
+                  folderPath: folder.fullPath,
+                  contextClientId: activeClient.id,
+                })
+              }
+              onOpenUncategorized={() =>
+                setRoute({
+                  kind: 'uncategorized',
+                  scope: 'client',
+                  clientId: activeClient.id,
+                })
+              }
+              onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onDropExternalFiles={(paths, targetDir, clientName) =>
+                setNamingPayload({
+                  sourcePaths: paths,
+                  targetDir,
+                  defaultClientName: clientName,
+                  isExternalDrop: true,
+                })
+              }
+              onNewFolder={(dir) => setNewFolderDir(dir)}
+              onCreateTemplateFolders={handleCreateTemplateFolders}
+              onOrganizeByFileType={handleOrganizeByFileType}
+              canvaProjectIds={canvaProjectIdSet}
+            />
+          ) : route.kind === 'project' && activeClient && activeProject ? (
+            <DateGrid
+              project={activeProject}
+              hierarchy={hierarchy}
+              designerMappings={settings.designerMappings}
+              activeTemplate={activeTemplate}
+              selectedDimension={dimensionFilter}
+              onChangeDimension={setDimensionFilter}
+              onSelectDate={(dateGroup) =>
+                setRoute({
+                  kind: 'date',
+                  clientId: activeClient.id,
+                  projectId: activeProject.id,
+                  dateStr: dateGroup.dateStr,
+                })
+              }
+              onSelectFolder={(folder) =>
+                setRoute({
+                  kind: 'folder',
+                  folderPath: folder.fullPath,
+                  contextClientId: activeClient.id,
+                  contextProjectId: activeProject.id,
+                })
+              }
+              onOpenUncategorized={() =>
+                setRoute({
+                  kind: 'uncategorized',
+                  scope: 'project',
+                  clientId: activeClient.id,
+                  projectId: activeProject.id,
+                })
+              }
+              onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onDropExternalFiles={(paths, targetDir, clientName, projectName) =>
+                setNamingPayload({
+                  sourcePaths: paths,
+                  targetDir,
+                  defaultClientName: clientName,
+                  defaultProjectName: projectName,
+                  isExternalDrop: true,
+                })
+              }
+              onNewFolder={(dir) => setNewFolderDir(dir)}
+              onCreateTemplateFolders={handleCreateTemplateFolders}
+              onOrganizeByFileType={handleOrganizeByFileType}
+              isCanvaLabeled={canvaProjectIdSet.has(activeProject.id)}
+              onToggleCanvaProject={handleToggleCanvaProject}
+            />
+          ) : route.kind === 'date' && activeProject && activeDateGroup ? (
+            <FileBrowser
+              project={activeProject}
+              dateGroup={activeDateGroup}
+              designerMappings={settings.designerMappings}
+              viewMode={viewMode}
+              layout={layout}
+              selectedDimension={dimensionFilter}
+              onChangeDimension={setDimensionFilter}
+              onChangeViewMode={setViewMode}
+              onChangeLayout={setLayout}
+              onOpenFile={handleOpenFile}
+              onContextMenu={handleFileContextMenu}
+            />
+          ) : route.kind === 'folder' && activeFolder ? (
+            <FolderView
+              folder={activeFolder}
+              hierarchy={hierarchy}
+              designerMappings={settings.designerMappings}
+              activeTemplate={activeTemplate}
+              layout={layout}
+              contextClientName={activeClient?.name}
+              contextProjectName={activeProject?.name}
+              onChangeLayout={setLayout}
+              onSelectSubfolder={(sub) =>
+                setRoute({
+                  kind: 'folder',
+                  folderPath: sub.fullPath,
+                  contextClientId: route.contextClientId,
+                  contextProjectId: route.contextProjectId,
+                })
+              }
+              onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onOpenFile={handleOpenFile}
+              onFileContextMenu={handleFileContextMenu}
+              onOpenNamingAssistant={(file) =>
+                setNamingPayload({
+                  sourcePaths: [file.fullPath],
+                  targetDir: file.parentDir,
+                  defaultClientName: activeClient?.name,
+                  defaultProjectName: activeProject?.name,
+                  isExternalDrop: false,
+                })
+              }
+              onDropExternalFiles={(paths, targetDir, clientName, projectName) =>
+                setNamingPayload({
+                  sourcePaths: paths,
+                  targetDir,
+                  defaultClientName: clientName,
+                  defaultProjectName: projectName,
+                  isExternalDrop: true,
+                })
+              }
+              onNewFolder={(dir) => setNewFolderDir(dir)}
+              onCreateTemplateFolders={handleCreateTemplateFolders}
+              onOrganizeByFileType={handleOrganizeByFileType}
+            />
+          ) : route.kind === 'uncategorized' ? (
+            <UncategorizedView
+              title={
+                route.scope === 'project' && activeProject
+                  ? activeProject.name
+                  : route.scope === 'client' && activeClient
+                    ? activeClient.name
+                    : hierarchy.rootName
+              }
+              files={
+                route.scope === 'project' && activeProject
+                  ? activeProject.uncategorizedFiles
+                  : route.scope === 'client' && activeClient
+                    ? activeClient.directUncategorizedFiles
+                    : hierarchy.rootUncategorizedFiles
+              }
+              designerMappings={settings.designerMappings}
+              layout={layout}
+              onChangeLayout={setLayout}
+              onOpenFile={handleOpenFile}
+              onContextMenu={handleFileContextMenu}
+              onOpenNamingAssistant={(file) =>
+                setNamingPayload({
+                  sourcePaths: [file.fullPath],
+                  targetDir: file.parentDir,
+                  defaultClientName: activeClient?.name,
+                  defaultProjectName: activeProject?.name,
+                  isExternalDrop: false,
+                })
+              }
+              onBack={() => {
+                if (route.scope === 'project' && activeClient && activeProject) {
+                  setRoute({
+                    kind: 'project',
+                    clientId: activeClient.id,
+                    projectId: activeProject.id,
+                  });
+                } else if (route.scope === 'client' && activeClient) {
+                  setRoute({ kind: 'client', clientId: activeClient.id });
+                } else {
+                  setRoute({ kind: 'clients' });
+                }
+              }}
+            />
+          ) : null}
+        </main>
+      </div>
+
+      {/* Overlays */}
+      <ContextMenu
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onOpenFile={handleOpenFile}
+        onRevealInExplorer={handleRevealInExplorer}
+        onCopyFormattedName={handleCopyFormattedName}
+        onOpenNamingAssistant={(file) =>
+          setNamingPayload({
+            sourcePaths: [file.fullPath],
+            targetDir: file.parentDir,
+            defaultClientName: file.parsed?.clientName ?? activeClient?.name,
+            defaultProjectName: file.parsed?.projectName ?? activeProject?.name,
+            isExternalDrop: false,
+          })
+        }
+      />
+
+      <NewFolderModal
+        targetDir={newFolderDir}
+        onClose={() => setNewFolderDir(null)}
+        onCreate={handleCreateFolder}
+      />
+
+      <NamingAssistantModal
+        payload={namingPayload}
+        hierarchy={hierarchy}
+        designerMappings={settings.designerMappings}
+        onClose={() => setNamingPayload(null)}
+        onApply={handleApplyNamingAssistant}
+      />
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onUndoOrganize={handleUndoOrganize}
+      />
+      </div>
+    </div>
+  );
+};

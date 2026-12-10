@@ -1,0 +1,396 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {
+  CreateFolderResult,
+  CreateTemplateFoldersResult,
+  DuplicateBumpResult,
+  OrganizeMoveItem,
+  OrganizeResult,
+  RenameFileItemRequest,
+  RenameFileItemResult,
+  UndoOrganizeResult,
+} from '../src/shared/types';
+import {
+  buildCreativeFilename,
+  extractExtension,
+  formatDateToday,
+  isMockupFilename,
+  parseCreativeFilename,
+  sanitizeFolderName,
+} from '../src/shared/parser';
+import { shouldIgnoreEntry } from './scanner';
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function safeMoveFile(src: string, dest: string): Promise<void> {
+  try {
+    await fs.rename(src, dest);
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EXDEV') {
+      await fs.copyFile(src, dest);
+      await fs.unlink(src);
+    } else {
+      throw err;
+    }
+  }
+}
+
+async function resolveNonCollidingPath(
+  targetDir: string,
+  filename: string
+): Promise<{ targetPath: string; targetName: string; wasCollision: boolean }> {
+  const initialPath = path.join(targetDir, filename);
+  if (!(await pathExists(initialPath))) {
+    return { targetPath: initialPath, targetName: filename, wasCollision: false };
+  }
+
+  const ext = path.extname(filename);
+  const stem = filename.slice(0, filename.length - ext.length);
+  let counter = 1;
+  while (counter < 10000) {
+    const candidateName = `${stem}_${counter}${ext}`;
+    const candidatePath = path.join(targetDir, candidateName);
+    if (!(await pathExists(candidatePath))) {
+      return {
+        targetPath: candidatePath,
+        targetName: candidateName,
+        wasCollision: true,
+      };
+    }
+    counter++;
+  }
+  throw new Error(`Could not resolve unique filename for ${filename}`);
+}
+
+export function assertWithinRoot(targetPath: string, rootDir: string | null): void {
+  if (!rootDir) return;
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(targetPath);
+  const rootCmp = process.platform === 'win32' ? resolvedRoot.toLowerCase() : resolvedRoot;
+  const targetCmp = process.platform === 'win32' ? resolvedTarget.toLowerCase() : resolvedTarget;
+  if (targetCmp !== rootCmp && !targetCmp.startsWith(rootCmp + path.sep)) {
+    throw new Error('Operation blocked: path is outside the active workspace directory.');
+  }
+}
+
+export async function createPhysicalFolder(
+  parentDir: string,
+  folderName: string
+): Promise<CreateFolderResult> {
+  const cleanName = sanitizeFolderName(folderName);
+  if (!cleanName || cleanName === '.' || cleanName === '..') {
+    throw new Error('Please enter a valid folder name.');
+  }
+  if (cleanName.includes('/') || cleanName.includes('\\')) {
+    throw new Error('Folder name cannot contain path separators.');
+  }
+
+  const resolvedParent = path.resolve(parentDir);
+  await fs.mkdir(resolvedParent, { recursive: true });
+
+  const fullPath = path.join(resolvedParent, cleanName);
+  const existed = await pathExists(fullPath);
+  if (!existed) {
+    await fs.mkdir(fullPath, { recursive: true });
+  }
+
+  return {
+    fullPath,
+    name: cleanName,
+    alreadyExisted: existed,
+  };
+}
+
+export async function createTemplateFolders(
+  parentDir: string,
+  folderNames: string[]
+): Promise<CreateTemplateFoldersResult> {
+  const resolvedParent = path.resolve(parentDir);
+  await fs.mkdir(resolvedParent, { recursive: true });
+
+  const created: string[] = [];
+  const existed: string[] = [];
+
+  for (const rawName of folderNames) {
+    const clean = sanitizeFolderName(rawName);
+    if (!clean || clean === '.' || clean === '..') continue;
+    const target = path.join(resolvedParent, clean);
+    if (await pathExists(target)) {
+      existed.push(clean);
+    } else {
+      await fs.mkdir(target, { recursive: true });
+      created.push(clean);
+    }
+  }
+
+  return {
+    directory: resolvedParent,
+    created,
+    existed,
+  };
+}
+
+export async function duplicateAndBumpFile(
+  filePath: string,
+  bumpType: 'revision' | 'version',
+  now: Date = new Date()
+): Promise<DuplicateBumpResult> {
+  const resolvedSource = path.resolve(filePath);
+  const dir = path.dirname(resolvedSource);
+  const basename = path.basename(resolvedSource);
+  const parsed = parseCreativeFilename(basename);
+
+  if (!parsed) {
+    throw new Error(
+      'This file does not follow the structured naming pattern yet. Use the Naming Assistant to rename it first.'
+    );
+  }
+
+  const todayStr = formatDateToday(now);
+  const baseVersion = parsed.version ?? 1;
+  const baseRevision = parsed.revision ?? 0;
+
+  let nextVersion = bumpType === 'version' ? (parsed.version ?? 0) + 1 : baseVersion;
+  let nextRevision = bumpType === 'version' ? 1 : baseRevision + 1;
+
+  // Keep bumping until target file does not exist (never overwrite!)
+  let candidateName = '';
+  let candidatePath = '';
+  let attempts = 0;
+
+  while (attempts < 1000) {
+    candidateName = buildCreativeFilename({
+      clientName: parsed.clientName,
+      projectName: parsed.projectName,
+      dimensions: parsed.dimensions,
+      designerCode: parsed.designerCode,
+      dateStr: todayStr,
+      version: nextVersion,
+      revision: nextRevision,
+      extension: parsed.extension,
+    });
+    candidatePath = path.join(dir, candidateName);
+    if (!(await pathExists(candidatePath))) {
+      break;
+    }
+    if (bumpType === 'version') {
+      nextVersion++;
+    } else {
+      nextRevision++;
+    }
+    attempts++;
+  }
+
+  await fs.copyFile(resolvedSource, candidatePath);
+
+  return {
+    sourcePath: resolvedSource,
+    newPath: candidatePath,
+    newName: candidateName,
+    version: nextVersion,
+    revision: nextRevision,
+    dateStr: todayStr,
+  };
+}
+
+export async function renameFilesWithAssistant(
+  items: RenameFileItemRequest[]
+): Promise<RenameFileItemResult[]> {
+  const results: RenameFileItemResult[] = [];
+
+  for (const item of items) {
+    const resolvedSource = path.resolve(item.sourcePath);
+    const resolvedTargetDir = path.resolve(item.targetDir);
+    await fs.mkdir(resolvedTargetDir, { recursive: true });
+
+    const originalName = path.basename(resolvedSource);
+    const ext = extractExtension(originalName);
+    if (!ext) {
+      throw new Error(`File "${originalName}" has no extension.`);
+    }
+
+    let version = item.version !== null ? Math.max(1, Math.floor(item.version)) : null;
+    let revision = item.revision !== null ? Math.max(1, Math.floor(item.revision)) : null;
+
+    // Build target filename, incrementing revision if a DIFFERENT file already occupies that exact name
+    let targetName = '';
+    let targetPath = '';
+    let attempts = 0;
+
+    while (attempts < 500) {
+      targetName = buildCreativeFilename({
+        clientName: item.clientName,
+        projectName: item.projectName,
+        dimensions: item.dimensions ?? null,
+        designerCode: item.designerCode,
+        dateStr: item.dateStr,
+        version,
+        revision,
+        extension: ext,
+      });
+      targetPath = path.join(resolvedTargetDir, targetName);
+
+      const isSameFile =
+        process.platform === 'win32'
+          ? resolvedSource.toLowerCase() === targetPath.toLowerCase()
+          : resolvedSource === targetPath;
+
+      if (isSameFile || !(await pathExists(targetPath))) {
+        break;
+      }
+      revision = (revision ?? 0) + 1;
+      attempts++;
+    }
+
+    const isSameExactPath = resolvedSource === targetPath;
+    if (!isSameExactPath) {
+      if (item.mode === 'copy') {
+        await fs.copyFile(resolvedSource, targetPath);
+      } else {
+        await safeMoveFile(resolvedSource, targetPath);
+      }
+    }
+
+    results.push({
+      sourcePath: resolvedSource,
+      newPath: targetPath,
+      newName: targetName,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * One-click "Organize by File Type"
+ * - Inspects ONLY loose files directly in `directory` (never touches existing subfolders).
+ * - Creates uppercase extension folders (`JPG`, `PNG`, `AI`, `PSD`, etc.) if not already present.
+ * - Moves all matching files with collision protection (_1, _2, ...) so nothing is ever overwritten.
+ * - Tracks exact moves and newly created folders for One-Click Undo.
+ */
+export async function organizeDirectoryByFileType(directory: string): Promise<OrganizeResult> {
+  const resolvedDir = path.resolve(directory);
+  const entries = await fs.readdir(resolvedDir, { withFileTypes: true });
+
+  const looseFiles = entries.filter(
+    (e) => e.isFile() && !e.isSymbolicLink() && !shouldIgnoreEntry(e.name, false)
+  );
+
+  const moves: OrganizeMoveItem[] = [];
+  const createdFolders: string[] = [];
+  const createdFolderSet = new Set<string>();
+  const folderCounts: Record<string, number> = {};
+  let collisionCount = 0;
+  let skippedCount = 0;
+
+  for (const entry of looseFiles) {
+    const ext = extractExtension(entry.name);
+    if (!ext) {
+      skippedCount++;
+      continue;
+    }
+
+    const extUpper = ext.toUpperCase();
+    const extFolderName = isMockupFilename(entry.name)
+      ? 'Mockups'
+      : extUpper === 'ZIP'
+      ? 'Packages'
+      : extUpper;
+    const extFolderPath = path.join(resolvedDir, extFolderName);
+
+    if (!createdFolderSet.has(extFolderName)) {
+      const exists = await pathExists(extFolderPath);
+      if (!exists) {
+        await fs.mkdir(extFolderPath, { recursive: true });
+        createdFolders.push(extFolderPath);
+      }
+      createdFolderSet.add(extFolderName);
+    }
+
+    const sourcePath = path.join(resolvedDir, entry.name);
+    const { targetPath, wasCollision } = await resolveNonCollidingPath(extFolderPath, entry.name);
+
+    await safeMoveFile(sourcePath, targetPath);
+
+    if (wasCollision) {
+      collisionCount++;
+    }
+
+    moves.push({
+      from: sourcePath,
+      to: targetPath,
+      extension: extFolderName,
+      wasCollisionRenamed: wasCollision,
+    });
+
+    folderCounts[extFolderName] = (folderCounts[extFolderName] ?? 0) + 1;
+  }
+
+  return {
+    id: crypto.randomUUID(),
+    directory: resolvedDir,
+    moves,
+    createdFolders,
+    folderCounts,
+    collisionCount,
+    skippedCount,
+  };
+}
+
+/**
+ * Reverses an `organizeDirectoryByFileType` operation:
+ * - Restores moved files back to their original paths (collision-safe if something new took the slot).
+ * - Removes ONLY folders that were newly created by the organize operation AND are now completely empty.
+ */
+export async function undoOrganizeOperation(
+  operation: OrganizeResult
+): Promise<UndoOrganizeResult> {
+  let restoredCount = 0;
+  let skippedCount = 0;
+
+  // Restore in reverse order
+  for (let i = operation.moves.length - 1; i >= 0; i--) {
+    const move = operation.moves[i];
+    if (!(await pathExists(move.to))) {
+      skippedCount++;
+      continue;
+    }
+
+    const destDir = path.dirname(move.from);
+    const originalName = path.basename(move.from);
+    await fs.mkdir(destDir, { recursive: true });
+
+    const { targetPath } = await resolveNonCollidingPath(destDir, originalName);
+    await safeMoveFile(move.to, targetPath);
+    restoredCount++;
+  }
+
+  // Clean up newly created folders only if empty
+  const removedFolders: string[] = [];
+  for (const folderPath of operation.createdFolders) {
+    try {
+      const remaining = await fs.readdir(folderPath);
+      if (remaining.length === 0) {
+        await fs.rmdir(folderPath);
+        removedFolders.push(folderPath);
+      }
+    } catch {
+      // Folder may already be deleted or non-empty; leave safely untouched
+    }
+  }
+
+  return {
+    restoredCount,
+    removedFolders,
+    skippedCount,
+  };
+}
