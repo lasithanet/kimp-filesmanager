@@ -28,7 +28,15 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build & Publish to GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run release
+      - name: Build Windows Installer
+        run: npm run dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/Kimp-File-Manager-Setup-*.exe
+            release/Kimp-File-Manager-Setup-*.exe.blockmap
+            release/latest.yml
+          draft: false
+          prerelease: false
