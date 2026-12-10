@@ -612,6 +612,8 @@ function createFallbackDragIcon(): Electron.NativeImage {
 }
 
 function createMainWindow(): void {
+  const iconPath = path.join(__dirname, '../build/icon.png');
+
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
@@ -621,6 +623,7 @@ function createMainWindow(): void {
     backgroundColor: '#f4f6f6',
     title: 'Kimp File Manager',
     autoHideMenuBar: true,
+    ...(fsSync.existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

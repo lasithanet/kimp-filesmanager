@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 140 720 720" width="1000" height="1000">
+  <g id="logo-circle">
+    <circle cx="500" cy="500" r="334" fill="#0B4F37"/>
+  </g>
+  <g id="logo-letter-k">
+    <path d="M321 306H394V520H412L546 306H630L482 541C545 645 642 722 745 727A334 334 0 0 1 669 788C565 755 488 688 431 593H394V689H321V306Z" fill="#FFFFFF"/>
+  </g>
+</svg>
