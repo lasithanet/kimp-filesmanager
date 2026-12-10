@@ -15,6 +15,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import zlib from 'node:zlib';
+import { autoUpdater } from 'electron-updater';
 import { ConfigStore } from './store';
 import { scanWorkspaceDirectory } from './scanner';
 import { WorkspaceWatcher } from './watcher';
@@ -653,6 +654,48 @@ function createMainWindow(): void {
   });
 }
 
+function initAutoUpdater(): void {
+  if (!app.isPackaged) return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('error', (err) => {
+    console.error('[autoUpdater] Update error:', err?.message ?? err);
+  });
+
+  autoUpdater.on('update-downloaded', async (info) => {
+    const dialogOpts: Electron.MessageBoxOptions = {
+      type: 'info',
+      title: 'Update Ready',
+      message: `Kimp File Manager v${info.version} is ready to install.`,
+      detail:
+        'Restart the application now to apply the update, or choose Later to install it automatically when you quit.',
+      buttons: ['Restart & Update', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    };
+
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showMessageBox(mainWindow, dialogOpts)
+        : await dialog.showMessageBox(dialogOpts);
+
+    if (result.response === 0) {
+      autoUpdater.quitAndInstall();
+    }
+  });
+
+  const check = () => {
+    autoUpdater.checkForUpdates().catch((err) => {
+      console.error('[autoUpdater] Check failed:', err?.message ?? err);
+    });
+  };
+
+  setTimeout(check, 4000).unref();
+  setInterval(check, 4 * 60 * 60 * 1000).unref();
+}
+
 app.whenReady().then(async () => {
   configStore = new ConfigStore(path.join(app.getPath('userData'), 'kimp-config.json'));
   const settings = await configStore.load();
@@ -663,6 +706,7 @@ app.whenReady().then(async () => {
   registerMediaProtocol();
   registerIpcHandlers();
   createMainWindow();
+  initAutoUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

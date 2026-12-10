@@ -2,6 +2,7 @@
   "name": "kimp-filesmanager",
   "version": "1.0.0",
   "description": "Kimp Creative Asset & Client File Manager — Electron Desktop App",
+  "repository": "https://github.com/lasithanet/kimp-filesmanager",
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -11,11 +12,14 @@
     "start": "electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "npm run build && electron-builder --win --publish always"
   },
   "dependencies": {
     "@fontsource/plus-jakarta-sans": "^5.2.5",
     "chokidar": "^4.0.3",
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.511.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
@@ -28,10 +32,46 @@
     "@types/react-dom": "^19.1.5",
     "@vitejs/plugin-react": "^4.5.0",
     "electron": "^36.3.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.4",
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.4"
+  },
+  "build": {
+    "appId": "com.kimp.filesmanager",
+    "productName": "Kimp File Manager",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "lasithanet",
+        "repo": "kimp-filesmanager"
+      }
+    ]
   }
 }
