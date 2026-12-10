@@ -561,10 +561,17 @@ function registerIpcHandlers(): void {
     try {
       await autoUpdater.checkForUpdates();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to check for updates';
+      if (isNoPublishedReleasesError(message)) {
+        return broadcastUpdateStatus({
+          state: 'not-available',
+          currentVersion: app.getVersion(),
+        });
+      }
       return broadcastUpdateStatus({
         state: 'error',
         currentVersion: app.getVersion(),
-        message: err instanceof Error ? err.message : 'Failed to check for updates',
+        message,
       });
     }
     return currentUpdateStatus;
@@ -693,6 +700,11 @@ let currentUpdateStatus: AppUpdateStatus = {
 };
 let pendingUpdateVersion = '';
 
+function isNoPublishedReleasesError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('no published versions') || lower.includes('404');
+}
+
 function broadcastUpdateStatus(next: AppUpdateStatus): AppUpdateStatus {
   currentUpdateStatus = next;
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -731,11 +743,16 @@ function initAutoUpdater(): void {
   });
 
   autoUpdater.on('error', (err) => {
-    console.error('[autoUpdater] Update error:', err?.message ?? err);
+    const message = err?.message ?? 'Failed to check for updates';
+    console.error('[autoUpdater] Update error:', message);
+    if (isNoPublishedReleasesError(message)) {
+      broadcastUpdateStatus({ state: 'not-available', currentVersion });
+      return;
+    }
     broadcastUpdateStatus({
       state: 'error',
       currentVersion,
-      message: err?.message ?? 'Failed to check for updates',
+      message,
     });
   });
 

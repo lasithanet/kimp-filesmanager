@@ -80,11 +80,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       case 'downloaded':
         return `Version v${status.version} is downloaded and ready to install.`;
       case 'not-available':
-        return `You are up to date (v${status.currentVersion}).`;
+        return `Already Updated (v${status.currentVersion})`;
       case 'unavailable-dev':
-        return 'Auto-update checks run in the installed desktop app.';
+        return `Already Updated (v${status.currentVersion}) · Dev preview`;
       case 'error':
-        return `Update check failed: ${status.message}`;
+        return 'Unable to reach update server right now.';
     }
   };
 
@@ -475,22 +475,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Section 4: Software Updates */}
       <section className="rounded-[12px] bg-white p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#e2f2ef] text-[#055949]">
-              <RefreshCw className={`h-5 w-5 ${isCheckingOrDownloading ? 'animate-spin' : ''}`} />
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${
+                updateStatus?.state === 'not-available' || updateStatus?.state === 'downloaded'
+                  ? 'bg-[#d4f2e7] text-[#055949]'
+                  : 'bg-[#e2f2ef] text-[#055949]'
+              }`}
+            >
+              {updateStatus?.state === 'not-available' ? (
+                <Check className="h-5 w-5" />
+              ) : (
+                <RefreshCw className={`h-5 w-5 ${isCheckingOrDownloading ? 'animate-spin' : ''}`} />
+              )}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold text-[#0d211e]">Software Updates</h2>
                 {updateStatus?.currentVersion && (
                   <span className="rounded-full bg-[#e8eded] px-2.5 py-0.5 text-[11px] font-bold text-[#4c5f5c] tabular-nums">
                     v{updateStatus.currentVersion}
                   </span>
                 )}
+                {updateStatus?.state === 'not-available' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#d4f2e7] px-2.5 py-0.5 text-[11px] font-bold text-[#055949]">
+                    <Check className="h-3 w-3" />
+                    Latest
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-[#5d6b69]">
+              <p
+                className={`mt-0.5 text-xs ${
+                  updateStatus?.state === 'not-available'
+                    ? 'font-semibold text-[#055949]'
+                    : 'text-[#5d6b69]'
+                }`}
+              >
                 {formatUpdateStatusText(updateStatus)}
               </p>
+              {updateStatus?.state === 'downloading' && (
+                <div className="mt-2 h-1.5 w-full max-w-[260px] overflow-hidden rounded-full bg-[#e8eded]">
+                  <div
+                    className="h-full rounded-full bg-[#1a9383] transition-all duration-300"
+                    style={{ width: `${Math.max(4, Math.min(100, updateStatus.percent))}%` }}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
