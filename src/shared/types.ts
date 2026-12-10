@@ -317,7 +317,22 @@ export interface KimpApi {
   windowIsMaximized: () => Promise<boolean>;
   windowClose: () => Promise<void>;
   onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => () => void;
+
+  getUpdateStatus: () => Promise<AppUpdateStatus>;
+  checkForUpdates: () => Promise<AppUpdateStatus>;
+  installUpdate: () => Promise<void>;
+  onUpdateStatus: (callback: (status: AppUpdateStatus) => void) => () => void;
 }
+
+export type AppUpdateStatus =
+  | { state: 'idle'; currentVersion: string }
+  | { state: 'checking'; currentVersion: string }
+  | { state: 'available'; currentVersion: string; version: string }
+  | { state: 'downloading'; currentVersion: string; version: string; percent: number }
+  | { state: 'downloaded'; currentVersion: string; version: string }
+  | { state: 'not-available'; currentVersion: string }
+  | { state: 'unavailable-dev'; currentVersion: string }
+  | { state: 'error'; currentVersion: string; message: string };
 
 declare global {
   interface Window {

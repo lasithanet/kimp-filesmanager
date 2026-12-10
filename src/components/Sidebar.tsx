@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FolderOpen,
   Home,
@@ -7,7 +7,7 @@ import {
   Users,
   FolderSync,
 } from 'lucide-react';
-import { ClientSummary, WorkspaceHierarchy } from '../shared/types';
+import { AppUpdateStatus, ClientSummary, WorkspaceHierarchy } from '../shared/types';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -40,6 +40,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectRootFolder,
   onOpenSettings,
 }) => {
+  const [updateReady, setUpdateReady] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    window.kimp
+      .getUpdateStatus()
+      .then((status: AppUpdateStatus) => {
+        if (mounted) setUpdateReady(status.state === 'downloaded');
+      })
+      .catch(() => {});
+    const unsubscribe = window.kimp.onUpdateStatus((status) => {
+      setUpdateReady(status.state === 'downloaded');
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
   return (
     <aside className="flex h-full w-[264px] shrink-0 flex-col bg-[#e8eded] px-4 py-5">
       {/* Brand Logo */}
@@ -181,14 +199,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+          className={`flex w-full items-center justify-between rounded-[8px] px-3 py-2.5 text-sm font-semibold transition-colors ${
             activeKind === 'settings'
               ? 'bg-[#1a9383] text-white'
               : 'bg-[#dce5e4] text-[#0d211e] hover:bg-[#cfdcd9]'
           }`}
         >
-          <Settings className="h-4 w-4" />
-          Settings &amp; Profiles
+          <span className="flex items-center gap-2.5">
+            <Settings className="h-4 w-4" />
+            Settings &amp; Profiles
+          </span>
+          {updateReady && (
+            <span className="rounded-full bg-[#1a9383] px-2 py-0.5 text-[10px] font-bold text-white">
+              Update
+            </span>
+          )}
         </button>
       </div>
     </aside>

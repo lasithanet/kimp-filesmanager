@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AppSettings,
+  AppUpdateStatus,
   KimpApi,
   OrganizeResult,
   RenameFileItemRequest,
@@ -97,6 +98,19 @@ const api: KimpApi = {
     ipcRenderer.on('window:maximizedChanged', listener);
     return () => {
       ipcRenderer.removeListener('window:maximizedChanged', listener);
+    };
+  },
+
+  getUpdateStatus: () => ipcRenderer.invoke('app:getUpdateStatus'),
+  checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates'),
+  installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
+  onUpdateStatus: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: AppUpdateStatus) => {
+      callback(status);
+    };
+    ipcRenderer.on('app:updateStatus', listener);
+    return () => {
+      ipcRenderer.removeListener('app:updateStatus', listener);
     };
   },
 };

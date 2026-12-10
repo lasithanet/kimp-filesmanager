@@ -30,6 +30,7 @@ import {
 } from './fileOps';
 import type {
   AppSettings,
+  AppUpdateStatus,
   OrganizeResult,
   RenameFileItemRequest,
   WorkspaceScanResult,
@@ -546,6 +547,35 @@ function registerIpcHandlers(): void {
     mainWindow?.close();
   });
 
+  ipcMain.handle('app:getUpdateStatus', () => {
+    return currentUpdateStatus;
+  });
+
+  ipcMain.handle('app:checkForUpdates', async () => {
+    if (!app.isPackaged) {
+      return broadcastUpdateStatus({
+        state: 'unavailable-dev',
+        currentVersion: app.getVersion(),
+      });
+    }
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch (err) {
+      return broadcastUpdateStatus({
+        state: 'error',
+        currentVersion: app.getVersion(),
+        message: err instanceof Error ? err.message : 'Failed to check for updates',
+      });
+    }
+    return currentUpdateStatus;
+  });
+
+  ipcMain.handle('app:installUpdate', () => {
+    if (app.isPackaged && currentUpdateStatus.state === 'downloaded') {
+      autoUpdater.quitAndInstall();
+    }
+  });
+
   ipcMain.on(
     'files:start-native-drag',
     (event, payload: { filePaths?: unknown; iconDataUrl?: unknown } | undefined) => {
@@ -657,17 +687,62 @@ function createMainWindow(): void {
   });
 }
 
+let currentUpdateStatus: AppUpdateStatus = {
+  state: 'idle',
+  currentVersion: app.getVersion(),
+};
+let pendingUpdateVersion = '';
+
+function broadcastUpdateStatus(next: AppUpdateStatus): AppUpdateStatus {
+  currentUpdateStatus = next;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:updateStatus', next);
+  }
+  return next;
+}
+
 function initAutoUpdater(): void {
   if (!app.isPackaged) return;
 
+  const currentVersion = app.getVersion();
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
+  autoUpdater.on('checking-for-update', () => {
+    broadcastUpdateStatus({ state: 'checking', currentVersion });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    pendingUpdateVersion = info.version;
+    broadcastUpdateStatus({ state: 'available', currentVersion, version: info.version });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    broadcastUpdateStatus({
+      state: 'downloading',
+      currentVersion,
+      version: pendingUpdateVersion || currentVersion,
+      percent: Math.round(progress.percent),
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    broadcastUpdateStatus({ state: 'not-available', currentVersion });
+  });
+
   autoUpdater.on('error', (err) => {
     console.error('[autoUpdater] Update error:', err?.message ?? err);
+    broadcastUpdateStatus({
+      state: 'error',
+      currentVersion,
+      message: err?.message ?? 'Failed to check for updates',
+    });
   });
 
   autoUpdater.on('update-downloaded', async (info) => {
+    pendingUpdateVersion = info.version;
+    broadcastUpdateStatus({ state: 'downloaded', currentVersion, version: info.version });
+
     const dialogOpts: Electron.MessageBoxOptions = {
       type: 'info',
       title: 'Update Ready',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   UserPlus,
   Trash2,
@@ -6,8 +6,10 @@ import {
   Plus,
   Check,
   SlidersHorizontal,
+  RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
-import { AppSettings, FolderTemplate } from '../shared/types';
+import { AppSettings, AppUpdateStatus, FolderTemplate } from '../shared/types';
 import { sanitizeFolderName } from '../shared/parser';
 import { DesignerBadge } from './Tooltip';
 
@@ -30,6 +32,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Add folder to existing template
   const [folderInputByTemplate, setFolderInputByTemplate] = useState<Record<string, string>>({});
+
+  // App update status
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    window.kimp
+      .getUpdateStatus()
+      .then((status) => {
+        if (mounted) setUpdateStatus(status);
+      })
+      .catch(() => {});
+    const unsubscribe = window.kimp.onUpdateStatus((status) => {
+      setUpdateStatus(status);
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCheckForUpdates = async () => {
+    setUpdateStatus((prev) => ({
+      state: 'checking',
+      currentVersion: prev?.currentVersion ?? '',
+    }));
+    try {
+      const next = await window.kimp.checkForUpdates();
+      setUpdateStatus(next);
+    } catch {
+      // Errors are delivered via updateStatus
+    }
+  };
+
+  const formatUpdateStatusText = (status: AppUpdateStatus | null): string => {
+    if (!status) return 'Check GitHub Releases for new versions.';
+    switch (status.state) {
+      case 'idle':
+        return 'Checks GitHub Releases automatically on launch.';
+      case 'checking':
+        return 'Checking GitHub Releases for updates...';
+      case 'available':
+        return `Version v${status.version} is available — starting download...`;
+      case 'downloading':
+        return `Downloading v${status.version} (${status.percent}%)...`;
+      case 'downloaded':
+        return `Version v${status.version} is downloaded and ready to install.`;
+      case 'not-available':
+        return `You are up to date (v${status.currentVersion}).`;
+      case 'unavailable-dev':
+        return 'Auto-update checks run in the installed desktop app.';
+      case 'error':
+        return `Update check failed: ${status.message}`;
+    }
+  };
+
+  const isCheckingOrDownloading =
+    updateStatus?.state === 'checking' || updateStatus?.state === 'downloading';
 
   const handleAddDesigner = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -408,6 +468,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 List
               </button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 4: Software Updates */}
+      <section className="rounded-[12px] bg-white p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#e2f2ef] text-[#055949]">
+              <RefreshCw className={`h-5 w-5 ${isCheckingOrDownloading ? 'animate-spin' : ''}`} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-extrabold text-[#0d211e]">Software Updates</h2>
+                {updateStatus?.currentVersion && (
+                  <span className="rounded-full bg-[#e8eded] px-2.5 py-0.5 text-[11px] font-bold text-[#4c5f5c] tabular-nums">
+                    v{updateStatus.currentVersion}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#5d6b69]">
+                {formatUpdateStatusText(updateStatus)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {updateStatus?.state === 'downloaded' && (
+              <button
+                type="button"
+                onClick={() => window.kimp.installUpdate()}
+                className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-[#1a9383] px-4 text-xs font-bold text-white transition-colors hover:bg-[#055949]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Install &amp; Restart
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCheckForUpdates}
+              disabled={isCheckingOrDownloading}
+              className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-[#055949] px-4 text-xs font-bold text-white transition-colors hover:bg-[#1a9383] disabled:bg-[#a4a7aa]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isCheckingOrDownloading ? 'animate-spin' : ''}`} />
+              {isCheckingOrDownloading ? 'Checking...' : 'Check for Updates'}
+            </button>
           </div>
         </div>
       </section>
