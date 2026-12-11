@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AppSettings,
   AppUpdateStatus,
+  CreateProjectRequest,
   KimpApi,
   OrganizeResult,
   RenameFileItemRequest,
@@ -54,6 +55,10 @@ const api: KimpApi = {
     ipcRenderer.invoke('fs:createFolder', parentDir, folderName),
   createTemplateFolders: (parentDir: string, folderNames: string[]) =>
     ipcRenderer.invoke('fs:createTemplateFolders', parentDir, folderNames),
+  previewCreateProject: (request: CreateProjectRequest) =>
+    ipcRenderer.invoke('fs:previewCreateProject', request),
+  createProject: (request: CreateProjectRequest) =>
+    ipcRenderer.invoke('fs:createProject', request),
   duplicateAndBump: (filePath: string, bumpType: 'revision' | 'version') =>
     ipcRenderer.invoke('fs:duplicateAndBump', filePath, bumpType),
   renameFilesWithAssistant: (items: RenameFileItemRequest[]) =>
@@ -63,6 +68,8 @@ const api: KimpApi = {
     ipcRenderer.invoke('fs:organizeByFileType', directory),
   undoOrganize: (operation: OrganizeResult) =>
     ipcRenderer.invoke('fs:undoOrganize', operation),
+  moveFilesToTrash: (filePaths: string[]) =>
+    ipcRenderer.invoke('fs:moveToTrash', filePaths),
 
   getPathForFile: (file: File) => {
     try {

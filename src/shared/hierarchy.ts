@@ -6,6 +6,7 @@ import {
   RevisionGroup,
   ScannedFile,
   ScannedFolder,
+  UserCreatedProjectRecord,
   VersionGroup,
   WorkspaceHierarchy,
   WorkspaceScanResult,
@@ -16,6 +17,7 @@ import {
   formatVersionLabel,
   formatVersionRevisionBadge,
   isDateLikeFolderName,
+  parseDateString,
   parseProjectFolderPrefix,
 } from './parser';
 
@@ -46,13 +48,16 @@ function folderNameMatchesProject(
   projectName: string
 ): boolean {
   if (isDateLikeFolderName(folderName)) return false;
+  const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
   const stripped = folderName.trim().replace(/[-_]+$/, '').trim().toLowerCase();
-  if (stripped === projectName.toLowerCase()) return true;
+  if (stripped === projectName.toLowerCase() || norm(stripped) === norm(projectName)) {
+    return true;
+  }
   const prefix = parseProjectFolderPrefix(folderName);
   return (
     prefix !== null &&
-    prefix.clientName.toLowerCase() === clientName.toLowerCase() &&
-    prefix.projectName.toLowerCase() === projectName.toLowerCase()
+    norm(prefix.clientName) === norm(clientName) &&
+    norm(prefix.projectName) === norm(projectName)
   );
 }
 
@@ -180,6 +185,19 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
     bucket.structuredFiles.push(file);
   }
 
+  // Also include explicitly user-created Projects (from Create Project flow) even while empty
+  const userProjectsByClient = new Map<string, UserCreatedProjectRecord[]>();
+  for (const ucp of scan.userCreatedProjects ?? []) {
+    if (!ucp.clientName || !ucp.projectName) continue;
+    const ucpKey = normalizePathKey(ucp.folderPath);
+    if (!isPathWithin(ucpKey, rootKey)) continue;
+    getOrCreateClientBucket(ucp.clientName);
+    const cKey = ucp.clientName.toLowerCase();
+    const list = userProjectsByClient.get(cKey) ?? [];
+    list.push(ucp);
+    userProjectsByClient.set(cKey, list);
+  }
+
   // Collect ownership metadata so unmatched files can be grouped under the right project / client / root
   interface PendingProjectMeta {
     clientName: string;
@@ -191,6 +209,8 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
     customSubfolders: ScannedFolder[];
     ownedDirKeys: string[];
     uncategorizedFiles: ScannedFile[];
+    fallbackDateStr?: string;
+    fallbackMtimeMs?: number;
   }
 
   interface PendingClientMeta {
@@ -214,12 +234,24 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
       const candidates = nestedClientFoldersByLowerName.get(bucket.name.toLowerCase()) ?? [];
       const matchingAncestor = candidates.find((cand) => {
         const candKey = normalizePathKey(cand.fullPath);
-        return bucket.structuredFiles.some((f) =>
-          isPathWithin(normalizePathKey(f.parentDir), candKey)
+        return (
+          bucket.structuredFiles.some((f) =>
+            isPathWithin(normalizePathKey(f.parentDir), candKey)
+          ) ||
+          (userProjectsByClient.get(bucket.name.toLowerCase()) ?? []).some((up) =>
+            isPathWithin(normalizePathKey(up.folderPath), candKey)
+          )
         );
       });
       if (matchingAncestor) {
         bucket.physicalFolder = matchingAncestor;
+      }
+    }
+
+    if (bucket.physicalFolder) {
+      const cleanPhysicalName = bucket.physicalFolder.name.trim().replace(/[-_]+$/, '').trim();
+      if (cleanPhysicalName.toLowerCase() === bucket.name.toLowerCase()) {
+        bucket.name = cleanPhysicalName;
       }
     }
 
@@ -311,6 +343,32 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
         customSubfolders: projectSubfolders,
         ownedDirKeys: Array.from(ownedDirSet).sort((a, b) => b.length - a.length),
         uncategorizedFiles: [],
+      });
+    }
+
+    // Surface user-created empty projects under this client when no parsed files exist in them yet
+    for (const ucp of userProjectsByClient.get(bucket.name.toLowerCase()) ?? []) {
+      const pKey = ucp.projectName.toLowerCase();
+      if (projectMap.has(pKey)) continue;
+      if (pendingProjects.some((p) => p.projectName.toLowerCase() === pKey)) continue;
+
+      const ucpFolderKey = normalizePathKey(ucp.folderPath);
+      matchedSubfolderKeys.add(ucpFolderKey);
+      const ucpSubfolders = subfoldersByParentDir.get(ucpFolderKey) ?? [];
+      const folderObj = folderMap.get(ucpFolderKey);
+
+      pendingProjects.push({
+        clientName: bucket.name,
+        projectName: ucp.projectName,
+        projectId: `${bucket.name.toLowerCase()}::${pKey}`,
+        folderPath: ucp.folderPath,
+        hasDedicatedFolder: true,
+        files: [],
+        customSubfolders: ucpSubfolders,
+        ownedDirKeys: [ucpFolderKey],
+        uncategorizedFiles: [],
+        fallbackDateStr: ucp.dateStr,
+        fallbackMtimeMs: folderObj?.mtimeMs || ucp.createdAt,
       });
     }
 
@@ -463,6 +521,8 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
         files: pp.files,
         customSubfolders: pp.customSubfolders,
         uncategorizedFiles: pp.uncategorizedFiles,
+        fallbackDateStr: pp.fallbackDateStr,
+        fallbackMtimeMs: pp.fallbackMtimeMs,
       })
     );
 
@@ -477,6 +537,10 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
     const clientExtensions = new Set<string>();
     let lastModifiedMs =
       clientBuckets.get(pc.clientKey)?.physicalFolder?.mtimeMs ?? 0;
+
+    for (const p of projects) {
+      if (p.lastModifiedMs > lastModifiedMs) lastModifiedMs = p.lastModifiedMs;
+    }
 
     for (const f of pc.structuredFiles) {
       if (f.parsed) clientDesigners.add(f.parsed.designerCode);
@@ -576,6 +640,8 @@ function buildProjectSummary(params: {
   files: ScannedFile[];
   customSubfolders: ScannedFolder[];
   uncategorizedFiles: ScannedFile[];
+  fallbackDateStr?: string;
+  fallbackMtimeMs?: number;
 }): ProjectSummary {
   const {
     clientName,
@@ -585,6 +651,8 @@ function buildProjectSummary(params: {
     files,
     customSubfolders,
     uncategorizedFiles,
+    fallbackDateStr,
+    fallbackMtimeMs,
   } = params;
 
   const designers = new Set<string>();
@@ -640,6 +708,19 @@ function buildProjectSummary(params: {
 
   for (const uf of uncategorizedFiles) {
     if (uf.mtimeMs > lastModifiedMs) lastModifiedMs = uf.mtimeMs;
+  }
+
+  if (files.length === 0 && fallbackDateStr) {
+    const parsedFallback = parseDateString(fallbackDateStr);
+    earliestDateStr = parsedFallback?.normalized ?? fallbackDateStr;
+    latestDateStr = earliestDateStr;
+    if (parsedFallback) {
+      earliestDateMs = parsedFallback.timestamp;
+      latestDateMs = parsedFallback.timestamp;
+    }
+  }
+  if (fallbackMtimeMs && fallbackMtimeMs > lastModifiedMs) {
+    lastModifiedMs = fallbackMtimeMs;
   }
 
   const dates: DateGroupSummary[] = Array.from(dateBuckets.entries())

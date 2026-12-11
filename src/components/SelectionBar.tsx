@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckSquare, GripVertical, X } from 'lucide-react';
+import { CheckSquare, GripVertical, Trash2, X } from 'lucide-react';
 import { ScannedFile } from '../shared/types';
 import { startNativeDragFiles } from '../utils/nativeDrag';
 
@@ -8,6 +8,7 @@ interface SelectionBarProps {
   totalCount: number;
   onSelectAll: () => void;
   onClear: () => void;
+  onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
 export const SelectionBar: React.FC<SelectionBarProps> = ({
@@ -15,6 +16,7 @@ export const SelectionBar: React.FC<SelectionBarProps> = ({
   totalCount,
   onSelectAll,
   onClear,
+  onMoveToTrash,
 }) => {
   if (selectedFiles.length === 0) return null;
 
@@ -47,6 +49,18 @@ export const SelectionBar: React.FC<SelectionBarProps> = ({
           <GripVertical className="h-3.5 w-3.5" />
           Drag {count === 1 ? 'File' : `${count} Files`} Out
         </button>
+
+        {onMoveToTrash && (
+          <button
+            type="button"
+            onClick={() => onMoveToTrash(selectedFiles)}
+            className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#b5232a] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#9e1d23]"
+            title="Move selected files to Recycle Bin"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Move to Recycle Bin
+          </button>
+        )}
 
         {!allSelected && totalCount > 1 && (
           <button

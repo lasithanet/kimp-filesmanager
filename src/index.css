@@ -8,10 +8,10 @@
   --color-brand-dark: #055949;
   --color-brand-muted: #a4a7aa;
 
-  --color-surface-canvas: #f4f6f6;
+  --color-surface-canvas: #f8fbfa;
   --color-surface-card: #ffffff;
-  --color-surface-sidebar: #e8eded;
-  --color-surface-input: #e8eded;
+  --color-surface-sidebar: #eef3f2;
+  --color-surface-input: #eef2f2;
   --color-surface-well: #eef2f2;
   --color-surface-hover: #dde7e6;
   --color-surface-teal-soft: #e2f2ef;
@@ -39,7 +39,7 @@ body,
   margin: 0;
   padding: 0;
   font-family: var(--font-sans);
-  background-color: var(--color-surface-canvas);
+  background-color: var(--color-surface-sidebar);
   color: var(--color-ink-primary);
   overflow: hidden;
   user-select: none;
@@ -66,8 +66,8 @@ button:disabled {
 
 /* Subtle flat scrollbars without any borders */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {

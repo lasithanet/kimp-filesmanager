@@ -3,7 +3,9 @@ import {
   ExternalLink,
   FolderOpen,
   Copy,
+  Link2,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { ScannedFile } from '../shared/types';
 
@@ -19,7 +21,9 @@ interface ContextMenuProps {
   onOpenFile: (file: ScannedFile) => void;
   onRevealInExplorer: (file: ScannedFile) => void;
   onCopyFormattedName: (file: ScannedFile) => void;
+  onCopyFilePath: (file: ScannedFile) => void;
   onOpenNamingAssistant: (file: ScannedFile) => void;
+  onMoveToTrash: (file: ScannedFile) => void;
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
@@ -28,7 +32,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onOpenFile,
   onRevealInExplorer,
   onCopyFormattedName,
+  onCopyFilePath,
   onOpenNamingAssistant,
+  onMoveToTrash,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
@@ -104,9 +110,21 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Copy className="h-3.5 w-3.5 text-[#80cbc4]" />
           Copy Formatted Name
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onCopyFilePath(file);
+            onClose();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-xs font-semibold text-white transition-colors hover:bg-[#1a9383]"
+        >
+          <Link2 className="h-3.5 w-3.5 text-[#80cbc4]" />
+          Copy File Path
+        </button>
       </div>
 
-      <div className="mt-1.5">
+      <div className="mt-1.5 space-y-0.5">
         <button
           type="button"
           onClick={() => {
@@ -117,6 +135,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         >
           <Sparkles className="h-3.5 w-3.5" />
           Rename with Naming Assistant
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onMoveToTrash(file);
+            onClose();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-xs font-semibold text-[#ff9aa0] transition-colors hover:bg-[#b5232a] hover:text-white"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Move to Recycle Bin
         </button>
       </div>
     </div>

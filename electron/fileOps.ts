@@ -3,20 +3,31 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {
   CreateFolderResult,
+  CreateProjectPreviewResult,
+  CreateProjectRequest,
+  CreateProjectResult,
   CreateTemplateFoldersResult,
   DuplicateBumpResult,
   OrganizeMoveItem,
   OrganizeResult,
   RenameFileItemRequest,
   RenameFileItemResult,
+  ResolvedHierarchyLevel,
   UndoOrganizeResult,
 } from '../src/shared/types';
 import {
   buildCreativeFilename,
   extractExtension,
   formatDateToday,
+  formatStandardDateFolder,
+  formatStandardMonthFolder,
+  formatStandardYearFolder,
   isMockupFilename,
+  matchesDateFolder,
+  matchesMonthFolder,
+  matchesYearFolder,
   parseCreativeFilename,
+  parseDateString,
   sanitizeFolderName,
 } from '../src/shared/parser';
 import { shouldIgnoreEntry } from './scanner';
@@ -235,6 +246,7 @@ export async function renameFilesWithAssistant(
         dateStr: item.dateStr,
         version,
         revision,
+        additionalText: item.additionalText ?? null,
         extension: ext,
       });
       targetPath = path.join(resolvedTargetDir, targetName);
@@ -392,5 +404,333 @@ export async function undoOrganizeOperation(
     restoredCount,
     removedFolders,
     skippedCount,
+  };
+}
+
+async function listImmediateSubdirs(dirPath: string): Promise<string[]> {
+  try {
+    const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    return entries
+      .filter((e) => e.isDirectory() && !e.isSymbolicLink() && !shouldIgnoreEntry(e.name, true))
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  } catch {
+    return [];
+  }
+}
+
+function findBestMatchingSubdir(
+  existingSubdirs: string[],
+  predicate: (name: string) => boolean,
+  preferredStandardName: string
+): string | null {
+  const matches = existingSubdirs.filter(predicate);
+  if (matches.length === 0) return null;
+  const exactPreferred = matches.find(
+    (m) => m.toLowerCase() === preferredStandardName.toLowerCase()
+  );
+  return exactPreferred ?? matches[0];
+}
+
+function parseTargetDateParts(dateStr?: string): {
+  year: number;
+  monthIdx: number;
+  day: number;
+  normalizedDateStr: string;
+} {
+  if (dateStr && dateStr.trim()) {
+    const trimmed = dateStr.trim();
+    // Support YYYY-MM-DD as well as DD-Mmm-YYYY / compact formats
+    const iso = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (iso) {
+      const year = Number.parseInt(iso[1], 10);
+      const monthIdx = Number.parseInt(iso[2], 10) - 1;
+      const day = Number.parseInt(iso[3], 10);
+      const dt = new Date(year, monthIdx, day);
+      if (
+        dt.getFullYear() === year &&
+        dt.getMonth() === monthIdx &&
+        dt.getDate() === day
+      ) {
+        return {
+          year,
+          monthIdx,
+          day,
+          normalizedDateStr: formatDateToday(dt),
+        };
+      }
+    }
+    const parsed = parseDateString(trimmed);
+    if (parsed) {
+      const dt = new Date(parsed.timestamp);
+      return {
+        year: dt.getUTCFullYear(),
+        monthIdx: dt.getUTCMonth(),
+        day: dt.getUTCDate(),
+        normalizedDateStr: parsed.normalized,
+      };
+    }
+  }
+  const now = new Date();
+  return {
+    year: now.getFullYear(),
+    monthIdx: now.getMonth(),
+    day: now.getDate(),
+    normalizedDateStr: formatDateToday(now),
+  };
+}
+
+function normalizeFolderCompareName(name: string): string {
+  return name.trim().replace(/[-_]+$/, '').trim().toLowerCase();
+}
+
+/**
+ * Resolves the `[Year] / [Month] / [Date] / [Client] / [Project]` path for a new project
+ * by scanning existing folders on disk with fuzzy Year/Month/Date matching so shorthand
+ * or variant existing folders (`mar2026`, `Mar-26`, `Sept-2026`, `11-Dec`, `12apr2026`,
+ * `1sept26`, etc.) are reused instead of duplicated.
+ *
+ * Also recognizes if `rootDir` itself is already the target Year, Month, or Date folder
+ * (e.g., workspace root is `K:\2026`) so duplicate levels like `2026\2026` are never created.
+ */
+export async function resolveProjectHierarchyPath(
+  request: CreateProjectRequest
+): Promise<CreateProjectPreviewResult> {
+  const resolvedRoot = path.resolve(request.rootDir);
+  const cleanClient = sanitizeFolderName(request.clientName);
+  const cleanProject = sanitizeFolderName(request.projectName);
+  const { year, monthIdx, day, normalizedDateStr } = parseTargetDateParts(request.dateStr);
+
+  const stdYear = formatStandardYearFolder(year);
+  const stdMonth = formatStandardMonthFolder(year, monthIdx);
+  const stdDate = formatStandardDateFolder(year, monthIdx, day);
+
+  const rootBase = path.basename(resolvedRoot);
+  const rootIsDate = matchesDateFolder(rootBase, year, monthIdx, day);
+  const rootIsMonth = !rootIsDate && matchesMonthFolder(rootBase, year, monthIdx);
+  const rootIsYear = !rootIsDate && !rootIsMonth && matchesYearFolder(rootBase, year);
+
+  const levels: ResolvedHierarchyLevel[] = [];
+  let cursorDir = resolvedRoot;
+  let cursorExists = await pathExists(resolvedRoot);
+
+  // 1. Year level
+  if (!rootIsDate && !rootIsMonth) {
+    if (rootIsYear) {
+      levels.push({
+        level: 'year',
+        name: rootBase,
+        fullPath: resolvedRoot,
+        reused: true,
+      });
+    } else {
+      const subdirs = cursorExists ? await listImmediateSubdirs(cursorDir) : [];
+      const matchedYear = findBestMatchingSubdir(
+        subdirs,
+        (name) => matchesYearFolder(name, year),
+        stdYear
+      );
+      const yearName = matchedYear ?? stdYear;
+      const yearPath = path.join(cursorDir, yearName);
+      levels.push({
+        level: 'year',
+        name: yearName,
+        fullPath: yearPath,
+        reused: matchedYear !== null,
+      });
+      cursorDir = yearPath;
+      cursorExists = matchedYear !== null;
+    }
+  }
+
+  // 2. Month level
+  if (!rootIsDate) {
+    if (rootIsMonth) {
+      levels.push({
+        level: 'month',
+        name: rootBase,
+        fullPath: resolvedRoot,
+        reused: true,
+      });
+    } else {
+      const subdirs = cursorExists ? await listImmediateSubdirs(cursorDir) : [];
+      const matchedMonth = findBestMatchingSubdir(
+        subdirs,
+        (name) => matchesMonthFolder(name, year, monthIdx),
+        stdMonth
+      );
+      const monthName = matchedMonth ?? stdMonth;
+      const monthPath = path.join(cursorDir, monthName);
+      levels.push({
+        level: 'month',
+        name: monthName,
+        fullPath: monthPath,
+        reused: matchedMonth !== null,
+      });
+      cursorDir = monthPath;
+      cursorExists = matchedMonth !== null;
+    }
+  }
+
+  // 3. Date level
+  if (rootIsDate) {
+    levels.push({
+      level: 'date',
+      name: rootBase,
+      fullPath: resolvedRoot,
+      reused: true,
+    });
+  } else {
+    const subdirs = cursorExists ? await listImmediateSubdirs(cursorDir) : [];
+    const matchedDate = findBestMatchingSubdir(
+      subdirs,
+      (name) => matchesDateFolder(name, year, monthIdx, day),
+      stdDate
+    );
+    const dateName = matchedDate ?? stdDate;
+    const datePath = path.join(cursorDir, dateName);
+    levels.push({
+      level: 'date',
+      name: dateName,
+      fullPath: datePath,
+      reused: matchedDate !== null,
+    });
+    cursorDir = datePath;
+    cursorExists = matchedDate !== null;
+  }
+
+  // 4. Client level
+  const clientDisplayName = cleanClient || '{Client}';
+  if (cleanClient) {
+    const subdirs = cursorExists ? await listImmediateSubdirs(cursorDir) : [];
+    const targetClientKey = normalizeFolderCompareName(cleanClient);
+    const matchedClient = findBestMatchingSubdir(
+      subdirs,
+      (name) => normalizeFolderCompareName(name) === targetClientKey,
+      cleanClient
+    );
+    const clientName = matchedClient ?? cleanClient;
+    const clientPath = path.join(cursorDir, clientName);
+    levels.push({
+      level: 'client',
+      name: clientName,
+      fullPath: clientPath,
+      reused: matchedClient !== null,
+    });
+    cursorDir = clientPath;
+    cursorExists = matchedClient !== null;
+  } else {
+    const clientPath = path.join(cursorDir, clientDisplayName);
+    levels.push({
+      level: 'client',
+      name: clientDisplayName,
+      fullPath: clientPath,
+      reused: false,
+    });
+    cursorDir = clientPath;
+    cursorExists = false;
+  }
+
+  // 5. Project level
+  const projectDisplayName = cleanProject || '{Project}';
+  let alreadyExisted = false;
+  if (cleanProject) {
+    const subdirs = cursorExists ? await listImmediateSubdirs(cursorDir) : [];
+    const targetProjectKey = normalizeFolderCompareName(cleanProject);
+    const matchedProject = findBestMatchingSubdir(
+      subdirs,
+      (name) => normalizeFolderCompareName(name) === targetProjectKey,
+      cleanProject
+    );
+    const projectName = matchedProject ?? cleanProject;
+    const projectPath = path.join(cursorDir, projectName);
+    alreadyExisted = matchedProject !== null;
+    levels.push({
+      level: 'project',
+      name: projectName,
+      fullPath: projectPath,
+      reused: alreadyExisted,
+    });
+    cursorDir = projectPath;
+  } else {
+    const projectPath = path.join(cursorDir, projectDisplayName);
+    levels.push({
+      level: 'project',
+      name: projectDisplayName,
+      fullPath: projectPath,
+      reused: false,
+    });
+    cursorDir = projectPath;
+  }
+
+  return {
+    dateStr: normalizedDateStr,
+    levels,
+    projectPath: cursorDir,
+    alreadyExisted,
+  };
+}
+
+/**
+ * Creates a new project inside `[Year] / [Month] / [Date] / [Client] / [Project]`,
+ * reusing any existing fuzzy-matched Year, Month, Date, and Client folders, and
+ * optionally creating custom subfolders inside the new Project folder.
+ */
+export async function createProjectHierarchy(
+  request: CreateProjectRequest
+): Promise<CreateProjectResult> {
+  const cleanClient = sanitizeFolderName(request.clientName);
+  const cleanProject = sanitizeFolderName(request.projectName);
+  if (!cleanClient) {
+    throw new Error('Client name is required.');
+  }
+  if (!cleanProject) {
+    throw new Error('Project name is required.');
+  }
+
+  const resolved = await resolveProjectHierarchyPath({
+    ...request,
+    clientName: cleanClient,
+    projectName: cleanProject,
+  });
+
+  const createdPaths: string[] = [];
+  for (const lvl of resolved.levels) {
+    if (!lvl.reused) {
+      await fs.mkdir(lvl.fullPath, { recursive: true });
+      createdPaths.push(lvl.fullPath);
+    }
+  }
+
+  // Optionally create custom subfolders inside the project directory
+  const customSubfoldersCreated: string[] = [];
+  const seenSubs = new Set<string>();
+  for (const rawSub of request.customSubfolders ?? []) {
+    const cleanSub = sanitizeFolderName(rawSub);
+    if (!cleanSub) continue;
+    const key = cleanSub.toLowerCase();
+    if (seenSubs.has(key)) continue;
+    seenSubs.add(key);
+
+    const subPath = path.join(resolved.projectPath, cleanSub);
+    if (!(await pathExists(subPath))) {
+      await fs.mkdir(subPath, { recursive: true });
+      customSubfoldersCreated.push(cleanSub);
+      createdPaths.push(subPath);
+    }
+  }
+
+  const clientLevel = resolved.levels.find((l) => l.level === 'client');
+  const projectLevel = resolved.levels.find((l) => l.level === 'project');
+
+  return {
+    clientName: clientLevel?.name ?? cleanClient,
+    projectName: projectLevel?.name ?? cleanProject,
+    dateStr: resolved.dateStr,
+    projectPath: resolved.projectPath,
+    levels: resolved.levels,
+    createdPaths,
+    customSubfoldersCreated,
+    alreadyExisted: resolved.alreadyExisted,
   };
 }

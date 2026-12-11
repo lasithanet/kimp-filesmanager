@@ -24,6 +24,7 @@ interface FileBrowserProps {
   onChangeLayout: (layout: 'grid' | 'list') => void;
   onOpenFile: (file: ScannedFile) => void;
   onContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
+  onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
 export const FileBrowser: React.FC<FileBrowserProps> = ({
@@ -37,6 +38,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   onChangeLayout,
   onOpenFile,
   onContextMenu,
+  onMoveToTrash,
 }) => {
   const [selectedExt, setSelectedExt] = useState('');
 
@@ -232,6 +234,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         totalCount={orderedVisibleFiles.length}
         onSelectAll={selection.selectAll}
         onClear={selection.clearSelection}
+        onMoveToTrash={onMoveToTrash}
       />
 
       {/* Grouped by Version -> Revision (plus Standard / Unversioned and Base tags) */}

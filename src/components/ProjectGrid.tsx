@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Folder,
+  FolderPlus,
   ExternalLink,
   Calendar,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ interface ProjectGridProps {
   onOpenFolderInExplorer: (folderPath: string) => void;
   onDropExternalFiles: (filePaths: string[], targetDir: string, clientName: string) => void;
   onNewFolder: (targetDir: string) => void;
+  onCreateProject: (clientName: string) => void;
   onCreateTemplateFolders: (targetDir: string) => void;
   onOrganizeByFileType: (targetDir: string) => void;
   canvaProjectIds: Set<string>;
@@ -46,6 +48,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
   onOpenFolderInExplorer,
   onDropExternalFiles,
   onNewFolder,
+  onCreateProject,
   onCreateTemplateFolders,
   onOrganizeByFileType,
   canvaProjectIds,
@@ -158,15 +161,26 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
           </p>
         </div>
 
-        <FolderActionsBar
-          directory={client.folderPath}
-          looseFiles={looseFiles}
-          activeTemplate={activeTemplate}
-          onNewFolder={onNewFolder}
-          onCreateTemplateFolders={onCreateTemplateFolders}
-          onOrganizeByFileType={onOrganizeByFileType}
-          onOpenInExplorer={onOpenFolderInExplorer}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onCreateProject(client.name)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[#1a9383] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#26a69a]"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            Create Project
+          </button>
+
+          <FolderActionsBar
+            directory={client.folderPath}
+            looseFiles={looseFiles}
+            activeTemplate={activeTemplate}
+            onNewFolder={onNewFolder}
+            onCreateTemplateFolders={onCreateTemplateFolders}
+            onOrganizeByFileType={onOrganizeByFileType}
+            onOpenInExplorer={onOpenFolderInExplorer}
+          />
+        </div>
       </div>
 
       {/* Level 2: Project Cards */}

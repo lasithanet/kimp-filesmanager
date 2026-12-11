@@ -22,17 +22,21 @@ import { WorkspaceWatcher } from './watcher';
 import {
   assertWithinRoot,
   createPhysicalFolder,
+  createProjectHierarchy,
   createTemplateFolders,
   duplicateAndBumpFile,
   organizeDirectoryByFileType,
   renameFilesWithAssistant,
+  resolveProjectHierarchyPath,
   undoOrganizeOperation,
 } from './fileOps';
 import type {
   AppSettings,
   AppUpdateStatus,
+  CreateProjectRequest,
   OrganizeResult,
   RenameFileItemRequest,
+  UserCreatedProjectRecord,
   WorkspaceScanResult,
 } from '../src/shared/types';
 
@@ -81,6 +85,20 @@ async function addUserCreatedFolders(paths: string[]): Promise<void> {
     merged.set(normalizeCacheKey(p), path.resolve(p));
   }
   await configStore.update({ userCreatedFolders: Array.from(merged.values()) });
+}
+
+async function addUserCreatedProject(record: UserCreatedProjectRecord): Promise<void> {
+  const settings = await configStore.load();
+  const existing = settings.userCreatedProjects ?? [];
+  const merged = new Map<string, UserCreatedProjectRecord>();
+  for (const p of existing) {
+    merged.set(normalizeCacheKey(p.folderPath), p);
+  }
+  merged.set(normalizeCacheKey(record.folderPath), {
+    ...record,
+    folderPath: path.resolve(record.folderPath),
+  });
+  await configStore.update({ userCreatedProjects: Array.from(merged.values()) });
 }
 
 // Small in-memory thumbnail cache keyed by `${filePath}|${mtime}`
@@ -366,9 +384,11 @@ function registerIpcHandlers(): void {
 
       const settings = await configStore.load();
       const userCreatedFolders = settings.userCreatedFolders ?? [];
+      const userCreatedProjects = settings.userCreatedProjects ?? [];
 
       const result = await scanWorkspaceDirectory(resolved, {
         userCreatedFolders,
+        userCreatedProjects,
         onProgress: (progress) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('workspace:scanProgress', progress);
@@ -489,6 +509,41 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle(
+    'fs:previewCreateProject',
+    async (_event, request: CreateProjectRequest) => {
+      const resolvedRoot = path.resolve(request.rootDir);
+      if (activeRootDir) assertWithinRoot(resolvedRoot, activeRootDir);
+      return resolveProjectHierarchyPath({ ...request, rootDir: resolvedRoot });
+    }
+  );
+
+  ipcMain.handle(
+    'fs:createProject',
+    async (_event, request: CreateProjectRequest) => {
+      const resolvedRoot = path.resolve(request.rootDir);
+      if (activeRootDir) assertWithinRoot(resolvedRoot, activeRootDir);
+      const res = await createProjectHierarchy({ ...request, rootDir: resolvedRoot });
+
+      // Persist created project + level folders + custom subfolders so empty new projects remain visible
+      const pathsToTrack = [
+        ...res.levels.map((l) => l.fullPath),
+        ...res.createdPaths,
+      ];
+      await addUserCreatedFolders(pathsToTrack);
+      await addUserCreatedProject({
+        clientName: res.clientName,
+        projectName: res.projectName,
+        folderPath: res.projectPath,
+        dateStr: res.dateStr,
+        createdAt: Date.now(),
+      });
+
+      invalidateScanCache(activeRootDir);
+      return res;
+    }
+  );
+
+  ipcMain.handle(
     'fs:duplicateAndBump',
     async (_event, filePath: string, bumpType: 'revision' | 'version') => {
       const resolved = path.resolve(filePath);
@@ -523,6 +578,49 @@ function registerIpcHandlers(): void {
     const res = await undoOrganizeOperation(operation);
     invalidateScanCache(activeRootDir);
     return res;
+  });
+
+  ipcMain.handle('fs:moveToTrash', async (_event, filePaths: string[]) => {
+    const trashedPaths: string[] = [];
+    const failed: Array<{ path: string; error: string }> = [];
+
+    if (!Array.isArray(filePaths)) {
+      return { trashedPaths, failed };
+    }
+
+    const seen = new Set<string>();
+    for (const rawPath of filePaths) {
+      if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+      const resolved = path.resolve(rawPath);
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      try {
+        if (activeRootDir) {
+          assertWithinRoot(resolved, activeRootDir);
+        }
+        const st = await fs.stat(resolved);
+        if (!st.isFile()) {
+          failed.push({ path: resolved, error: 'Only files can be moved to Recycle Bin.' });
+          continue;
+        }
+        // Strictly move to OS Recycle Bin / Trash — never permanently delete
+        await shell.trashItem(resolved);
+        trashedPaths.push(resolved);
+      } catch (err) {
+        failed.push({
+          path: resolved,
+          error: err instanceof Error ? err.message : 'Failed to move file to Recycle Bin.',
+        });
+      }
+    }
+
+    if (trashedPaths.length > 0) {
+      invalidateScanCache(activeRootDir);
+    }
+
+    return { trashedPaths, failed };
   });
 
   ipcMain.handle('window:minimize', () => {
@@ -579,7 +677,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('app:installUpdate', () => {
     if (app.isPackaged && currentUpdateStatus.state === 'downloaded') {
-      autoUpdater.quitAndInstall();
+      autoUpdater.quitAndInstall(true, true);
     }
   });
 
@@ -657,7 +755,7 @@ function createMainWindow(): void {
     minWidth: 1024,
     minHeight: 680,
     frame: false,
-    backgroundColor: '#f4f6f6',
+    backgroundColor: '#eef3f2',
     title: 'Kimp File Manager',
     autoHideMenuBar: true,
     ...(fsSync.existsSync(iconPath) ? { icon: iconPath } : {}),
@@ -684,9 +782,14 @@ function createMainWindow(): void {
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
-    mainWindow.loadURL(devUrl);
+    console.log(`[kimp] Loading dev URL: ${devUrl}`);
+    void mainWindow.webContents.session.clearCache().finally(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        void mainWindow.loadURL(devUrl);
+      }
+    });
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
   mainWindow.on('closed', () => {
@@ -777,7 +880,7 @@ function initAutoUpdater(): void {
         : await dialog.showMessageBox(dialogOpts);
 
     if (result.response === 0) {
-      autoUpdater.quitAndInstall();
+      autoUpdater.quitAndInstall(true, true);
     }
   });
 

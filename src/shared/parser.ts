@@ -34,6 +34,21 @@ const FULL_MONTHS = [
   'december',
 ] as const;
 
+export const FULL_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
 const MONTH_INDEX_MAP: Record<string, number> = {
   ...Object.fromEntries(MONTHS.map((m, idx) => [m.toLowerCase(), idx])),
   ...Object.fromEntries(FULL_MONTHS.map((m, idx) => [m, idx])),
@@ -47,7 +62,7 @@ const EXT_REGEX = /\.(ai|psd|jpg|jpeg|png|prproj|aep|pdf|webp|gif|fig|zip|svg|ep
 const MOCKUP_PREVIEW_REGEX = /[-_\s]+(?:mockups?|previews?)(?:[-_\s]*\d+)?$/i;
 const REV_REGEX = /[-_]R(\d+)(?:[-_]\d+)?$/i;
 const VER_REGEX = /[-_]V(\d+)(?:[-_]\d+)?$/i;
-const DATE_REGEX = /[-_](\d{2})[-_]([A-Za-z]{3,9})[-_](\d{4})$/;
+const DATE_REGEX = /[-_](\d{1,2})[-_]?([A-Za-z]{3,9})[-_]?(\d{4}|\d{2})$/;
 const DESIGNER_REGEX = /[-_]([A-Za-z]{2,4})$/;
 const DIMENSIONS_REGEX =
   /[-_](\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)\s*(px|in|ft)?$/i;
@@ -89,11 +104,11 @@ const DATE_OPT_SEP = '[-_\\s.,/]*';
 const DATE_LIKE_FOLDER_PATTERNS: RegExp[] = [
   // Pure 4-digit year or year range: 2024, 2025, 2026, 2025-2026
   new RegExp(`^${YEAR_4}(?:[-_\\s]+${YEAR_4})?$`, 'i'),
-  // Month only (with optional numeric month prefix): march, dec, december, 12_Dec, 03 - March
-  new RegExp(`^(?:\\d{1,2}[-_\\s.,]+)?${MONTH_TOKEN}$`, 'i'),
-  // Month + Year (with or without separator, 2 or 4 digit year, optional leading day/month index):
-  // dec-2026, dec2026, december2026, december-2026, december 2026, december26, dec26, 03-Dec-2026
-  new RegExp(`^(?:\\d{1,2}[-_\\s.,]+)?${MONTH_TOKEN}${DATE_OPT_SEP}${YEAR_2_OR_4}$`, 'i'),
+  // Month only or Day + Month (with or without separator): march, dec, december, 11-Dec, 11Dec, 12_Dec, 03 - March
+  new RegExp(`^(?:\\d{1,2}${DATE_OPT_SEP})?${MONTH_TOKEN}$`, 'i'),
+  // Month + Year OR Day + Month + Year (with or without separators, 2 or 4 digit year):
+  // dec-2026, dec2026, march2026, mar26, Mar-26, Sept-2026, 12apr2026, 1sept26, 02jan2026, 1-sep-2026, 03-March-2026
+  new RegExp(`^(?:\\d{1,2}${DATE_OPT_SEP})?${MONTH_TOKEN}${DATE_OPT_SEP}${YEAR_2_OR_4}$`, 'i'),
   // Year + Month (with or without separator, optional trailing day):
   // 2026 december, 2026-december, 2026december, 2026-dec, 2026dec, 2026-Dec-03
   new RegExp(`^${YEAR_4}${DATE_OPT_SEP}${MONTH_TOKEN}(?:${DATE_SEP}\\d{1,2})?$`, 'i'),
@@ -196,6 +211,246 @@ export function isDateLikeFolderName(name: string): boolean {
   const cleaned = name.trim().replace(/^[-_\s.,]+|[-_\s.,]+$/g, '');
   if (!cleaned) return false;
   return DATE_LIKE_FOLDER_PATTERNS.some((re) => re.test(cleaned));
+}
+
+function expandTwoOrFourDigitYear(raw: string): number {
+  const n = Number.parseInt(raw, 10);
+  if (raw.length === 2) {
+    return n >= 80 ? 1900 + n : 2000 + n;
+  }
+  return n;
+}
+
+/**
+ * Standard folder names for Create Project:
+ * - Year:  YYYY          (e.g., 2026)
+ * - Month: MMMM-YYYY     (e.g., March-2026, September-2026)
+ * - Date:  DD-MMMM-YYYY  (e.g., 01-March-2026, 03-March-2026)
+ */
+export function formatStandardYearFolder(year: number): string {
+  return String(year);
+}
+
+export function formatStandardMonthFolder(year: number, monthIdx: number): string {
+  const monthName = FULL_MONTH_NAMES[monthIdx] ?? FULL_MONTH_NAMES[0];
+  return `${monthName}-${year}`;
+}
+
+export function formatStandardDateFolder(
+  year: number,
+  monthIdx: number,
+  day: number
+): string {
+  const monthName = FULL_MONTH_NAMES[monthIdx] ?? FULL_MONTH_NAMES[0];
+  return `${padTwo(day)}-${monthName}-${year}`;
+}
+
+/**
+ * Matches an existing Year folder (e.g., `2026`).
+ */
+export function matchesYearFolder(folderName: string, targetYear: number): boolean {
+  if (!folderName || typeof folderName !== 'string') return false;
+  const cleaned = folderName.trim().replace(/^[-_\s.,]+|[-_\s.,]+$/g, '');
+  return /^\d{4}$/.test(cleaned) && Number.parseInt(cleaned, 10) === targetYear;
+}
+
+/**
+ * Fuzzy-matches an existing Month folder for `(targetYear, targetMonthIdx)`.
+ * Supports shorthand, full month names, `Sept`, case-insensitivity, optional/varied separators,
+ * 2-digit or 4-digit years, reversed `YYYY-Month`, numeric `YYYY-MM`/`MM-YYYY`,
+ * `MM-Month`, and pure month names inside a Year folder:
+ * e.g. `March-2026`, `mar2026`, `march2026`, `mar26`, `Mar-26`, `Sept-2026`,
+ * `2026-March`, `2026mar`, `03-March`, `March`, `2026-03`, `03-2026`.
+ */
+export function matchesMonthFolder(
+  folderName: string,
+  targetYear: number,
+  targetMonthIdx: number
+): boolean {
+  if (!folderName || typeof folderName !== 'string') return false;
+  const cleaned = folderName.trim().replace(/^[-_\s.,]+|[-_\s.,]+$/g, '');
+  if (!cleaned) return false;
+
+  const targetMonthNum = targetMonthIdx + 1;
+
+  // 1. Month + optional sep + Year(2 or 4): mar2026, march2026, mar26, Mar-26, Sept-2026, December 2026
+  const mMonthYear = cleaned.match(
+    new RegExp(`^(${MONTH_TOKEN})${DATE_OPT_SEP}(${YEAR_2_OR_4})$`, 'i')
+  );
+  if (mMonthYear) {
+    const idx = MONTH_INDEX_MAP[mMonthYear[1].toLowerCase()];
+    const yr = expandTwoOrFourDigitYear(mMonthYear[2]);
+    return idx === targetMonthIdx && yr === targetYear;
+  }
+
+  // 2. Year(4) + optional sep + Month: 2026-March, 2026 march, 2026mar
+  const mYear4Month = cleaned.match(
+    new RegExp(`^(${YEAR_4})${DATE_OPT_SEP}(${MONTH_TOKEN})$`, 'i')
+  );
+  if (mYear4Month) {
+    const yr = Number.parseInt(mYear4Month[1], 10);
+    const idx = MONTH_INDEX_MAP[mYear4Month[2].toLowerCase()];
+    return idx === targetMonthIdx && yr === targetYear;
+  }
+
+  // 3. Year(2) + required sep + Month: 26-mar, 26 March
+  const mYear2Month = cleaned.match(
+    new RegExp(`^(\\d{2})${DATE_SEP}(${MONTH_TOKEN})$`, 'i')
+  );
+  if (mYear2Month) {
+    const yr = expandTwoOrFourDigitYear(mYear2Month[1]);
+    const idx = MONTH_INDEX_MAP[mYear2Month[2].toLowerCase()];
+    if (idx === targetMonthIdx && yr === targetYear) return true;
+    // Also handle `03-March`, `12_December` where leading number is the month number (1..12)
+    const num = Number.parseInt(mYear2Month[1], 10);
+    if (idx === targetMonthIdx && num === targetMonthNum) return true;
+    return false;
+  }
+
+  // 4. Single-digit numeric month prefix + sep + Month: `3-March`, `3 - Mar`
+  const mNumMonth = cleaned.match(
+    new RegExp(`^(\\d{1,2})${DATE_SEP}(${MONTH_TOKEN})$`, 'i')
+  );
+  if (mNumMonth) {
+    const num = Number.parseInt(mNumMonth[1], 10);
+    const idx = MONTH_INDEX_MAP[mNumMonth[2].toLowerCase()];
+    return idx === targetMonthIdx && num === targetMonthNum;
+  }
+
+  // 5. Pure Month name inside Year folder: `March`, `mar`, `Sept`, `December`
+  const mPureMonth = cleaned.match(new RegExp(`^(${MONTH_TOKEN})$`, 'i'));
+  if (mPureMonth) {
+    return MONTH_INDEX_MAP[mPureMonth[1].toLowerCase()] === targetMonthIdx;
+  }
+
+  // 6. Numeric YYYY-MM or MM-YYYY: `2026-03`, `03-2026`, `2026_12`
+  const mYearNumMonth = cleaned.match(new RegExp(`^(${YEAR_4})${DATE_SEP}(0?[1-9]|1[0-2])$`));
+  if (mYearNumMonth) {
+    return (
+      Number.parseInt(mYearNumMonth[1], 10) === targetYear &&
+      Number.parseInt(mYearNumMonth[2], 10) === targetMonthNum
+    );
+  }
+  const mNumMonthYear = cleaned.match(new RegExp(`^(0?[1-9]|1[0-2])${DATE_SEP}(${YEAR_4})$`));
+  if (mNumMonthYear) {
+    return (
+      Number.parseInt(mNumMonthYear[1], 10) === targetMonthNum &&
+      Number.parseInt(mNumMonthYear[2], 10) === targetYear
+    );
+  }
+
+  return false;
+}
+
+/**
+ * Fuzzy-matches an existing Date folder for `(targetYear, targetMonthIdx, targetDay)`.
+ * Supports shorthand, full month names, `Sept`, case-insensitivity, optional/varied separators,
+ * 2-digit or 4-digit years, Day+Month (like `11-Dec`), Month+Day, ISO `YYYY-MM-DD`,
+ * compact `YYYYMMDD`, `DD-MM-YYYY`, and bare day numbers inside a Month folder:
+ * e.g. `01-March-2026`, `12apr2026`, `1sept26`, `02jan2026`, `1-sep-2026`, `11-Dec`, `11Dec`,
+ * `Dec-11`, `Dec 11 2026`, `2026-12-11`, `11-12-2026`, `11`.
+ */
+export function matchesDateFolder(
+  folderName: string,
+  targetYear: number,
+  targetMonthIdx: number,
+  targetDay: number
+): boolean {
+  if (!folderName || typeof folderName !== 'string') return false;
+  const cleaned = folderName.trim().replace(/^[-_\s.,]+|[-_\s.,]+$/g, '');
+  if (!cleaned) return false;
+
+  const targetMonthNum = targetMonthIdx + 1;
+
+  // 1. Day + optional sep + Month + optional sep + Year(2 or 4):
+  //    01-March-2026, 12apr2026, 1sept26, 02jan2026, 1-sep-2026, 11_Dec_26
+  const mDayMonthYear = cleaned.match(
+    new RegExp(`^(\\d{1,2})${DATE_OPT_SEP}(${MONTH_TOKEN})${DATE_OPT_SEP}(${YEAR_2_OR_4})$`, 'i')
+  );
+  if (mDayMonthYear) {
+    const day = Number.parseInt(mDayMonthYear[1], 10);
+    const idx = MONTH_INDEX_MAP[mDayMonthYear[2].toLowerCase()];
+    const yr = expandTwoOrFourDigitYear(mDayMonthYear[3]);
+    return day === targetDay && idx === targetMonthIdx && yr === targetYear;
+  }
+
+  // 2. Day + optional sep + Month (no year, e.g. `11-Dec`, `11Dec`, `1-Sep`, `01 March`, `1sept`)
+  const mDayMonth = cleaned.match(
+    new RegExp(`^(\\d{1,2})${DATE_OPT_SEP}(${MONTH_TOKEN})$`, 'i')
+  );
+  if (mDayMonth) {
+    const day = Number.parseInt(mDayMonth[1], 10);
+    const idx = MONTH_INDEX_MAP[mDayMonth[2].toLowerCase()];
+    return day === targetDay && idx === targetMonthIdx;
+  }
+
+  // 3. Month + sep + Day (+ optional sep + Year): `Dec-11`, `Dec 11, 2026`, `March 01 2026`, `Sep-1-26`
+  const mMonthDayYear = cleaned.match(
+    new RegExp(
+      `^(${MONTH_TOKEN})${DATE_SEP}(\\d{1,2})(?:${DATE_SEP}(${YEAR_2_OR_4}))?$`,
+      'i'
+    )
+  );
+  if (mMonthDayYear) {
+    const idx = MONTH_INDEX_MAP[mMonthDayYear[1].toLowerCase()];
+    const day = Number.parseInt(mMonthDayYear[2], 10);
+    if (idx !== targetMonthIdx || day !== targetDay) return false;
+    if (mMonthDayYear[3]) {
+      return expandTwoOrFourDigitYear(mMonthDayYear[3]) === targetYear;
+    }
+    return true;
+  }
+
+  // 4. Year(4) + sep + Month + sep + Day: `2026-Dec-11`, `2026-March-01`
+  const mYearMonthDay = cleaned.match(
+    new RegExp(`^(${YEAR_4})${DATE_OPT_SEP}(${MONTH_TOKEN})${DATE_SEP}(\\d{1,2})$`, 'i')
+  );
+  if (mYearMonthDay) {
+    const yr = Number.parseInt(mYearMonthDay[1], 10);
+    const idx = MONTH_INDEX_MAP[mYearMonthDay[2].toLowerCase()];
+    const day = Number.parseInt(mYearMonthDay[3], 10);
+    return yr === targetYear && idx === targetMonthIdx && day === targetDay;
+  }
+
+  // 5. ISO numeric YYYY-MM-DD or compact YYYYMMDD
+  const mIso = cleaned.match(
+    new RegExp(`^(${YEAR_4})${DATE_SEP}(0?[1-9]|1[0-2])${DATE_SEP}(0?[1-9]|[12]\\d|3[01])$`)
+  );
+  if (mIso) {
+    return (
+      Number.parseInt(mIso[1], 10) === targetYear &&
+      Number.parseInt(mIso[2], 10) === targetMonthNum &&
+      Number.parseInt(mIso[3], 10) === targetDay
+    );
+  }
+
+  const mCompact = cleaned.match(/^((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/);
+  if (mCompact) {
+    return (
+      Number.parseInt(mCompact[1], 10) === targetYear &&
+      Number.parseInt(mCompact[2], 10) === targetMonthNum &&
+      Number.parseInt(mCompact[3], 10) === targetDay
+    );
+  }
+
+  // 6. Numeric DD-MM-YYYY (or DD-MM-YY)
+  const mDmy = cleaned.match(
+    new RegExp(`^(0?[1-9]|[12]\\d|3[01])${DATE_SEP}(0?[1-9]|1[0-2])${DATE_SEP}(${YEAR_2_OR_4})$`)
+  );
+  if (mDmy) {
+    return (
+      Number.parseInt(mDmy[1], 10) === targetDay &&
+      Number.parseInt(mDmy[2], 10) === targetMonthNum &&
+      expandTwoOrFourDigitYear(mDmy[3]) === targetYear
+    );
+  }
+
+  // 7. Bare day number directly inside a Month folder: `11`, `01`, `3`
+  if (/^\d{1,2}$/.test(cleaned)) {
+    return Number.parseInt(cleaned, 10) === targetDay;
+  }
+
+  return false;
 }
 
 const CANVA_FOLDER_REGEX =
@@ -306,12 +561,14 @@ export function normalizeDimensions(raw: string): string | null {
 }
 
 export function parseDateString(dateStr: string): { normalized: string; timestamp: number } | null {
-  const match = dateStr.trim().match(/^(\d{2})[-_]([A-Za-z]{3,9})[-_](\d{4})$/);
+  const match = dateStr.trim().match(/^(\d{1,2})[-_]?([A-Za-z]{3,9})[-_]?(\d{4}|\d{2})$/);
   if (!match) return null;
 
   const day = Number.parseInt(match[1], 10);
   const monthIdx = MONTH_INDEX_MAP[match[2].toLowerCase()];
-  const year = Number.parseInt(match[3], 10);
+  const rawYear = Number.parseInt(match[3], 10);
+  const year =
+    match[3].length === 2 ? (rawYear >= 80 ? 1900 + rawYear : 2000 + rawYear) : rawYear;
 
   if (monthIdx === undefined || day < 1 || day > 31 || year < 1900 || year > 2999) {
     return null;
@@ -328,6 +585,12 @@ export function parseDateString(dateStr: string): { normalized: string; timestam
 
   const normalized = `${padTwo(day)}-${MONTHS[monthIdx]}-${year}`;
   return { normalized, timestamp: dt.getTime() };
+}
+
+function matchesValidDateSuffix(value: string): boolean {
+  const m = value.match(DATE_REGEX);
+  if (!m) return false;
+  return parseDateString(`${m[1]}-${m[2]}-${m[3]}`) !== null;
 }
 
 export function formatDateToday(now: Date = new Date()): string {
@@ -362,6 +625,27 @@ export interface FolderPrefixInfo {
 
 function normMatchKey(value: string): string {
   return value.toLowerCase().replace(/[\s_-]+/g, '');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches `candidate` at the beginning of `text`, treating `-` and `_` dividers
+ * and letter case flexibly, and requiring a delimiter (`-` or `_`) or end-of-string.
+ */
+function matchLeadingSegment(text: string, candidate: string): { rest: string } | null {
+  const trimmed = candidate.trim();
+  if (!trimmed) return null;
+  const pattern = trimmed
+    .split(/([-_]+)/)
+    .map((part) => (/^[-_]+$/.test(part) ? '[-_]+' : escapeRegExp(part)))
+    .join('');
+  const re = new RegExp(`^${pattern}(?:[-_]+(.*)|$)`, 'i');
+  const m = text.match(re);
+  if (!m) return null;
+  return { rest: (m[1] ?? '').trim() };
 }
 
 /**
@@ -510,7 +794,7 @@ export function parseCreativeFilename(
       if (
         REV_REGEX.test(remaining) ||
         VER_REGEX.test(remaining) ||
-        DATE_REGEX.test(remaining)
+        matchesValidDateSuffix(remaining)
       ) {
         break;
       }
@@ -543,7 +827,7 @@ export function parseCreativeFilename(
     const unversionedPageMatch = remaining.match(/[-_](\d{1,3})$/);
     if (unversionedPageMatch) {
       const candidateWithoutPage = remaining.slice(0, unversionedPageMatch.index);
-      if (DATE_REGEX.test(candidateWithoutPage)) {
+      if (matchesValidDateSuffix(candidateWithoutPage)) {
         remaining = candidateWithoutPage;
       }
     }
@@ -576,7 +860,9 @@ export function parseCreativeFilename(
     // Fallback for files with extra descriptive suffixes after the valid {Designer}[-_]{Date} prefix
     // e.g. Printsandvinyl_Talkin Tacos Food Display_44x11in_LM_25-Nov-2026-Quick Glance Build Guide-All-01-V1.jpg
     const matches = Array.from(
-      remaining.matchAll(/[-_]([A-Za-z]{2,4})[-_](\d{2})[-_]([A-Za-z]{3,9})[-_](\d{4})(?=$|[-_])/g)
+      remaining.matchAll(
+        /[-_]([A-Za-z]{2,4})[-_](\d{1,2})[-_]?([A-Za-z]{3,9})[-_]?(\d{4}|\d{2})(?=$|[-_])/g
+      )
     );
     let matchedFallback: RegExpMatchArray | null = null;
     for (let i = matches.length - 1; i >= 0; i--) {
@@ -657,136 +943,87 @@ export function parseCreativeFilename(
 
   // Consider semantic folder names (with all year/date/month/utility/Canva folders already excluded)
   if (folderHint && folderHint.clientName) {
-    const remLower = remaining.toLowerCase();
-    const hintClientLower = folderHint.clientName.toLowerCase();
-
-    // Case 0: Direct Client Folder Prefix Match (highest priority for real Client folders,
-    // including client names that contain underscores or hyphens like `jamiewells_jw` or `Coca-Cola`).
-    if (
-      !folderHint.fromSingleDelimitedFolder &&
-      remLower.startsWith(hintClientLower) &&
-      (remaining[folderHint.clientName.length] === '-' ||
-        remaining[folderHint.clientName.length] === '_')
-    ) {
-      const afterHintClient = remaining.slice(folderHint.clientName.length + 1).trim();
-      if (afterHintClient) {
-        clientName = folderHint.clientName;
-        if (folderHint.projectName) {
-          const hintProjLower = folderHint.projectName.toLowerCase();
-          const afterLower = afterHintClient.toLowerCase();
-          if (
-            isNonClientPrefix(afterHintClient) ||
-            normMatchKey(afterHintClient) === normMatchKey(folderHint.projectName) ||
-            afterLower.startsWith(`${hintProjLower}-`) ||
-            afterLower.startsWith(`${hintProjLower}_`)
-          ) {
-            projectName = folderHint.projectName;
-          } else {
-            projectName = afterHintClient;
-          }
-        } else {
-          projectName = afterHintClient;
-        }
-      }
-    }
-
-    // Case 1: Single delimited folder (e.g., `jamiewells_jw` or `Coca-Cola` vs `PrintsAndVinyl-Talkin' Tacos`)
-    if (
-      (!clientName || !projectName) &&
-      folderHint.rawSingleFolder &&
-      folderHint.fromSingleDelimitedFolder &&
-      remLower.startsWith(folderHint.rawSingleFolder.toLowerCase()) &&
-      (remaining[folderHint.rawSingleFolder.length] === '-' ||
-        remaining[folderHint.rawSingleFolder.length] === '_')
-    ) {
-      const afterSingle = remaining.slice(folderHint.rawSingleFolder.length + 1).trim();
-      if (afterSingle) {
-        // A single-token handle with `_` or `-` and no spaces (e.g. `jamiewells_jw`, `Coca-Cola`)
-        // followed by a project segment in the filename is the Client Name itself.
-        if (!/\s/.test(folderHint.rawSingleFolder)) {
+    if (folderHint.fromSingleDelimitedFolder && folderHint.rawSingleFolder) {
+      // Single delimited folder at root (e.g., `jamiewells_jw`, `Coca-Cola`, or `PrintsAndVinyl-Talkin' Tacos`)
+      const singleLead = matchLeadingSegment(remaining, folderHint.rawSingleFolder);
+      if (singleLead) {
+        if (!/\s/.test(folderHint.rawSingleFolder) && singleLead.rest) {
           clientName = folderHint.rawSingleFolder;
-          projectName = afterSingle;
-        } else if (folderHint.projectName) {
-          clientName = folderHint.clientName;
-          projectName = folderHint.projectName;
-        }
-      }
-    }
-
-    // Case 2: Parent folder itself had `{Client}-{Project}` prefix with a custom subfolder inside
-    // (e.g., `PrintsAndVinyl-Talkin' Tacos / Drafts / PrintsAndVinyl-Talkin' Tacos-LM-03-Dec-2026.ai`).
-    // Only apply when the filename's project segment also matches `firstPrefix.projectName`
-    // (so a client folder like `jamiewells_jw / Client Case Study 1` is never split into `jamiewells` + `jw`).
-    if (
-      (!clientName || !projectName) &&
-      folderHint.firstPrefix &&
-      fileClient &&
-      fileProject &&
-      normMatchKey(fileClient) === normMatchKey(folderHint.firstPrefix.clientName) &&
-      normMatchKey(fileProject).startsWith(normMatchKey(folderHint.firstPrefix.projectName))
-    ) {
-      clientName = folderHint.firstPrefix.clientName;
-      projectName = folderHint.firstPrefix.projectName;
-    }
-
-    // Case 3: Filename's Client matches folder's Client (case/space/delimiter insensitive)
-    if (
-      (!clientName || !projectName) &&
-      fileClient &&
-      normMatchKey(fileClient) === normMatchKey(folderHint.clientName)
-    ) {
-      clientName = folderHint.clientName;
-      if (folderHint.projectName) {
-        const hintProjLower = folderHint.projectName.toLowerCase();
-        const fpLower = (fileProject ?? '').toLowerCase();
-        if (
-          !fileProject ||
-          isNonClientPrefix(fileProject) ||
-          normMatchKey(fileProject) === normMatchKey(folderHint.projectName) ||
-          fpLower.startsWith(`${hintProjLower}-`) ||
-          fpLower.startsWith(`${hintProjLower}_`)
-        ) {
-          projectName = folderHint.projectName;
+          projectName = singleLead.rest;
         } else {
-          projectName = fileProject;
+          clientName = folderHint.clientName;
+          projectName = folderHint.projectName || singleLead.rest || folderHint.rawSingleFolder;
         }
-      } else if (fileProject) {
-        projectName = fileProject;
+      } else if (
+        fileClient &&
+        normMatchKey(fileClient) === normMatchKey(folderHint.clientName)
+      ) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || fileProject || remaining;
+      } else if (
+        !fileClient ||
+        (folderHint.projectName &&
+          (normMatchKey(remaining).startsWith(normMatchKey(folderHint.projectName)) ||
+            (fileClient && normMatchKey(fileClient) === normMatchKey(folderHint.projectName))))
+      ) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || fileProject || remaining;
+      } else if (!/\s/.test(folderHint.rawSingleFolder)) {
+        // Single-token delimited client handle (no spaces): folder wins if client names differ
+        clientName = folderHint.rawSingleFolder;
+        projectName = remaining;
       }
-    }
+    } else {
+      // Confirmed Client folder or 2-level `Client > Project` folder hierarchy
+      const directClientMatch = matchLeadingSegment(remaining, folderHint.clientName);
 
-    // Case 4: Filename has NO client prefix (single segment, or accidental R#/V#/Page# prefix)
-    if ((!clientName || !projectName) && !fileClient) {
-      clientName = folderHint.clientName;
-      if (folderHint.projectName) {
-        projectName = folderHint.projectName;
-      } else if (fileProject) {
-        projectName = fileProject;
+      // Case A: Filename's leading client matches folder's full Client Name
+      // (allowing `-` or `_` dividers interchangeably, e.g. `Cat_Shop` vs `cat-shop_test`).
+      // Skip only when `directClientMatch.rest` is empty AND `folderHint.firstPrefix` explains
+      // a combined `{Client}-{Project}` parent folder with a custom non-utility subfolder inside.
+      if (
+        directClientMatch &&
+        (directClientMatch.rest.length > 0 || !folderHint.firstPrefix)
+      ) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || directClientMatch.rest || remaining;
       }
-    }
 
-    // Case 5: Confirmed 2-level semantic folder (`Client / Project`, e.g. `2026/Dec-2026/PrintsAndVinyl/Talkin' Tacos/`)
-    // Use folder's Client & Project so deliverable-named files like `Front-Back-LM-03-Dec-2026.png` or
-    // `Talkin' Tacos-Banner-LM-03-Dec-2026.png` never spawn bogus clients like "Front" or "Talkin' Tacos".
-    if (
-      (!clientName || !projectName) &&
-      folderHint.projectName &&
-      !folderHint.fromSingleDelimitedFolder
-    ) {
-      clientName = folderHint.clientName;
-      projectName = folderHint.projectName;
-    }
+      // Case B: Explicit `{Client}-{Project} / Subfolder` prefix fallback where filename matches BOTH
+      if (
+        (!clientName || !projectName) &&
+        folderHint.firstPrefix &&
+        fileClient &&
+        fileProject &&
+        normMatchKey(fileClient) === normMatchKey(folderHint.firstPrefix.clientName) &&
+        normMatchKey(fileProject).startsWith(normMatchKey(folderHint.firstPrefix.projectName))
+      ) {
+        clientName = folderHint.firstPrefix.clientName;
+        projectName = folderHint.firstPrefix.projectName;
+      }
 
-    // Case 6: Single `{Client}-{Project}` folder where filename starts with project name or lacks client prefix
-    if (
-      (!clientName || !projectName) &&
-      folderHint.projectName &&
-      folderHint.fromSingleDelimitedFolder &&
-      (normMatchKey(remaining).startsWith(normMatchKey(folderHint.projectName)) ||
-        (fileClient && normMatchKey(fileClient) === normMatchKey(folderHint.projectName)))
-    ) {
-      clientName = folderHint.clientName;
-      projectName = folderHint.projectName;
+      // Case C: Normalized Client match (e.g. spaces vs no spaces like `Prints And Vinyl` vs `PrintsAndVinyl`)
+      if (
+        (!clientName || !projectName) &&
+        fileClient &&
+        normMatchKey(fileClient) === normMatchKey(folderHint.clientName)
+      ) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || fileProject || remaining;
+      }
+
+      // Case D: Filename has NO client prefix (single segment, or accidental R#/V#/Page# prefix)
+      if ((!clientName || !projectName) && !fileClient) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || fileProject || remaining;
+      }
+
+      // Case E: Folder name and file name do NOT match for the client naming ->
+      // always use ONLY the folder name as the Client Name (and project folder name if present).
+      if (!clientName || !projectName) {
+        clientName = folderHint.clientName;
+        projectName = folderHint.projectName || remaining;
+      }
     }
   }
 
@@ -871,6 +1108,7 @@ export function buildCreativeFilename(params: {
   dateStr: string;
   version: number | null;
   revision: number | null;
+  additionalText?: string | null;
   extension: string;
 }): string {
   const cleanClient = sanitizeSegment(params.clientName).replace(/[-_]/g, '');
@@ -879,6 +1117,9 @@ export function buildCreativeFilename(params: {
   const cleanDesigner = params.designerCode.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4);
   const parsedDate = parseDateString(params.dateStr);
   const cleanDate = parsedDate ? parsedDate.normalized : formatDateToday();
+  const cleanExtra = params.additionalText
+    ? sanitizeSegment(params.additionalText).replace(/^[-_]+|[-_]+$/g, '')
+    : '';
   const ext = params.extension.replace(/^\.+/, '').toLowerCase();
 
   const parts = [cleanClient, cleanProject];
@@ -889,6 +1130,9 @@ export function buildCreativeFilename(params: {
   }
   if (params.revision !== null && params.revision > 0) {
     parts.push(`R${Math.floor(params.revision)}`);
+  }
+  if (cleanExtra) {
+    parts.push(cleanExtra);
   }
 
   return `${parts.join('-')}.${ext}`;

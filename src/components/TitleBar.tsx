@@ -23,7 +23,7 @@ export const TitleBar: React.FC = () => {
   }, []);
 
   return (
-    <div className="app-drag flex h-9 shrink-0 items-center justify-between bg-[#dfe7e6] pl-4 pr-1.5 select-none">
+    <div className="app-drag flex h-9 shrink-0 items-center justify-between bg-[#eef3f2] pl-5 pr-2 select-none">
       <div className="flex items-center gap-2">
         <span className="text-[11px] font-extrabold tracking-wide text-[#055949]">
           Kimp File Manager
@@ -35,7 +35,7 @@ export const TitleBar: React.FC = () => {
           type="button"
           aria-label="Minimize window"
           onClick={() => void window.kimp?.windowMinimize()}
-          className="flex h-7 w-9 items-center justify-center rounded-[6px] bg-transparent text-[#4c5f5c] transition-colors hover:bg-[#cdd9d7] hover:text-[#0d211e]"
+          className="flex h-7 w-9 items-center justify-center rounded-[6px] bg-transparent text-[#4c5f5c] transition-colors hover:bg-[#dde6e5] hover:text-[#0d211e]"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -44,7 +44,7 @@ export const TitleBar: React.FC = () => {
           type="button"
           aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
           onClick={() => void window.kimp?.windowToggleMaximize()}
-          className="flex h-7 w-9 items-center justify-center rounded-[6px] bg-transparent text-[#4c5f5c] transition-colors hover:bg-[#cdd9d7] hover:text-[#0d211e]"
+          className="flex h-7 w-9 items-center justify-center rounded-[6px] bg-transparent text-[#4c5f5c] transition-colors hover:bg-[#dde6e5] hover:text-[#0d211e]"
         >
           {isMaximized ? (
             <Copy className="h-3 w-3" />

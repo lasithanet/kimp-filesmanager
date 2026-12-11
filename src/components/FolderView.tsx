@@ -43,6 +43,7 @@ interface FolderViewProps {
   onNewFolder: (targetDir: string) => void;
   onCreateTemplateFolders: (targetDir: string) => void;
   onOrganizeByFileType: (targetDir: string) => void;
+  onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
 export const FolderView: React.FC<FolderViewProps> = ({
@@ -63,6 +64,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
   onNewFolder,
   onCreateTemplateFolders,
   onOrganizeByFileType,
+  onMoveToTrash,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedExt, setSelectedExt] = useState('');
@@ -289,6 +291,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
         totalCount={orderedVisibleFiles.length}
         onSelectAll={selection.selectAll}
         onClear={selection.clearSelection}
+        onMoveToTrash={onMoveToTrash}
       />
 
       {/* Uncategorized Files in Folder */}

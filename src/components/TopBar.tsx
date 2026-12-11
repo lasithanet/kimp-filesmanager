@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
-  ChevronDown,
   Search,
   X,
   RefreshCw,
-  Calendar,
   FileCode2,
   User,
 } from 'lucide-react';
 import { FilterState, ScanProgressPayload, WorkspaceHierarchy } from '../shared/types';
 import { hasActiveFilters } from '../shared/hierarchy';
+import { CustomSelect } from './CustomSelect';
+import { CalendarPopover } from './CalendarPopover';
 
 export interface BreadcrumbItem {
   label: string;
@@ -76,7 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   ).sort();
 
   return (
-    <header className="shrink-0 bg-[#f4f6f6] px-7 pb-4 pt-5">
+    <header className="shrink-0 bg-[#f8fbfa] px-7 pb-4 pt-5">
       {/* Row 1: Breadcrumbs & Refresh */}
       <div className="mb-3.5 flex items-center justify-between gap-4">
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
@@ -124,7 +124,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onRefresh}
             disabled={isScanning}
             title="Rescan workspace"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#e8eded] px-3 py-1.5 text-xs font-semibold text-[#0d211e] transition-colors hover:bg-[#dce5e4]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#eef2f2] px-3.5 py-1.5 text-xs font-semibold text-[#0d211e] transition-colors hover:bg-[#e2eae9]"
           >
             <RefreshCw className={`h-3.5 w-3.5 text-[#1a9383] ${isScanning ? 'animate-spin' : ''}`} />
             {isScanning ? 'Syncing…' : 'Sync'}
@@ -134,7 +134,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Minimal solid-color scanning progress bar */}
       {isScanning && (
-        <div className="mb-3 h-1 w-full overflow-hidden rounded-full bg-[#e8eded]">
+        <div className="mb-3 h-1 w-full overflow-hidden rounded-full bg-[#eef2f2]">
           <div className="h-full w-2/5 rounded-full bg-[#1a9383] animate-pulse" />
         </div>
       )}
@@ -149,7 +149,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search clients, projects, filenames, designers…"
-            className="h-10 w-full rounded-[8px] bg-[#e8eded] pl-10 pr-9 text-sm font-medium text-[#0d211e] placeholder-[#7f8c8a] transition-colors focus:bg-white"
+            className="h-10 w-full rounded-[10px] bg-[#eef2f2] pl-10 pr-9 text-sm font-medium text-[#0d211e] placeholder-[#7f8c8a] transition-colors focus:bg-white"
           />
           {searchInput && (
             <button
@@ -167,103 +167,38 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Designer Filter */}
-        <div className="relative flex items-center">
-          <User
-            className={`pointer-events-none absolute left-3 h-3.5 w-3.5 ${
-              filters.designer ? 'text-white' : 'text-[#1a9383]'
-            }`}
-          />
-          <select
-            aria-label="Filter by Designer"
-            value={filters.designer}
-            onChange={(e) => onChangeFilters({ ...filters, designer: e.target.value })}
-            className={`h-10 cursor-pointer rounded-[8px] pl-8 pr-8 text-xs font-semibold transition-colors ${
-              filters.designer
-                ? 'bg-[#1a9383] text-white'
-                : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#dce5e4]'
-            }`}
-          >
-            <option value="" className="bg-white text-[#0d211e]">
-              All Designers
-            </option>
-            {designerCodes.map((code) => (
-              <option key={code} value={code} className="bg-white text-[#0d211e]">
-                {code} {designerMappings[code] ? `— ${designerMappings[code]}` : ''}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className={`pointer-events-none absolute right-2.5 h-3.5 w-3.5 ${
-              filters.designer ? 'text-white' : 'text-[#a4a7aa]'
-            }`}
-          />
-        </div>
+        <CustomSelect
+          ariaLabel="Filter by Designer"
+          value={filters.designer}
+          placeholder="All Designers"
+          icon={<User className="h-3.5 w-3.5" />}
+          options={designerCodes.map((code) => ({
+            value: code,
+            badge: code,
+            label: designerMappings[code] ? designerMappings[code] : '',
+          }))}
+          onChange={(designer) => onChangeFilters({ ...filters, designer })}
+        />
 
         {/* File Type Filter */}
-        <div className="relative flex items-center">
-          <FileCode2
-            className={`pointer-events-none absolute left-3 h-3.5 w-3.5 ${
-              filters.fileType ? 'text-white' : 'text-[#1a9383]'
-            }`}
-          />
-          <select
-            aria-label="Filter by File Type"
-            value={filters.fileType}
-            onChange={(e) => onChangeFilters({ ...filters, fileType: e.target.value })}
-            className={`h-10 cursor-pointer rounded-[8px] pl-8 pr-8 text-xs font-semibold transition-colors ${
-              filters.fileType
-                ? 'bg-[#1a9383] text-white'
-                : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#dce5e4]'
-            }`}
-          >
-            <option value="" className="bg-white text-[#0d211e]">
-              All File Types
-            </option>
-            {(hierarchy?.allExtensions ?? []).map((ext) => (
-              <option key={ext} value={ext} className="bg-white text-[#0d211e]">
-                .{ext.toLowerCase()} ({ext})
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className={`pointer-events-none absolute right-2.5 h-3.5 w-3.5 ${
-              filters.fileType ? 'text-white' : 'text-[#a4a7aa]'
-            }`}
-          />
-        </div>
+        <CustomSelect
+          ariaLabel="Filter by File Type"
+          value={filters.fileType}
+          placeholder="All File Types"
+          icon={<FileCode2 className="h-3.5 w-3.5" />}
+          options={(hierarchy?.allExtensions ?? []).map((ext) => ({
+            value: ext,
+            label: `.${ext.toLowerCase()}`,
+          }))}
+          onChange={(fileType) => onChangeFilters({ ...filters, fileType })}
+        />
 
-        {/* Date Filter */}
-        <div className="relative flex items-center">
-          <Calendar
-            className={`pointer-events-none absolute left-3 h-3.5 w-3.5 ${
-              filters.date ? 'text-white' : 'text-[#1a9383]'
-            }`}
-          />
-          <select
-            aria-label="Filter by Date"
-            value={filters.date}
-            onChange={(e) => onChangeFilters({ ...filters, date: e.target.value })}
-            className={`h-10 cursor-pointer rounded-[8px] pl-8 pr-8 text-xs font-semibold transition-colors ${
-              filters.date
-                ? 'bg-[#1a9383] text-white'
-                : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#dce5e4]'
-            }`}
-          >
-            <option value="" className="bg-white text-[#0d211e]">
-              All Dates
-            </option>
-            {(hierarchy?.allDates ?? []).map((d) => (
-              <option key={d.dateStr} value={d.dateStr} className="bg-white text-[#0d211e]">
-                {d.dateStr}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className={`pointer-events-none absolute right-2.5 h-3.5 w-3.5 ${
-              filters.date ? 'text-white' : 'text-[#a4a7aa]'
-            }`}
-          />
-        </div>
+        {/* Date Filter (Custom Calendar Popover) */}
+        <CalendarPopover
+          value={filters.date}
+          availableDates={hierarchy?.allDates ?? []}
+          onChange={(date) => onChangeFilters({ ...filters, date })}
+        />
 
         {filtersActive && (
           <button

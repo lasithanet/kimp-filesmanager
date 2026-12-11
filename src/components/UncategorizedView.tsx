@@ -17,6 +17,7 @@ interface UncategorizedViewProps {
   onContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
   onOpenNamingAssistant: (file: ScannedFile) => void;
   onBack: () => void;
+  onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
 export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
@@ -29,6 +30,7 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
   onContextMenu,
   onOpenNamingAssistant,
   onBack,
+  onMoveToTrash,
 }) => {
   const [selectedExt, setSelectedExt] = useState('');
 
@@ -123,6 +125,7 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
         totalCount={displayedFiles.length}
         onSelectAll={selection.selectAll}
         onClear={selection.clearSelection}
+        onMoveToTrash={onMoveToTrash}
       />
 
       {displayedFiles.length === 0 ? (

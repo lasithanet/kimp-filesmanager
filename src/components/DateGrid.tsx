@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Copy,
   Folder,
   ExternalLink,
   Upload,
@@ -31,6 +32,7 @@ interface DateGridProps {
   onSelectFolder: (folder: ScannedFolder) => void;
   onOpenUncategorized: () => void;
   onOpenFolderInExplorer: (folderPath: string) => void;
+  onCopyPath?: (folderPath: string) => void;
   onDropExternalFiles: (
     filePaths: string[],
     targetDir: string,
@@ -55,6 +57,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
   onSelectFolder,
   onOpenUncategorized,
   onOpenFolderInExplorer,
+  onCopyPath,
   onDropExternalFiles,
   onNewFolder,
   onCreateTemplateFolders,
@@ -137,7 +140,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
                   ? 'bg-[#7d2ae8] text-white hover:bg-[#6a24c7]'
                   : project.isCanva
                     ? 'bg-[#f1e8fd] text-[#6a24c7] hover:bg-[#7d2ae8] hover:text-white'
-                    : 'bg-[#e8eded] text-[#4c5f5c] hover:bg-[#f1e8fd] hover:text-[#6a24c7]'
+                    : 'bg-[#eef2f2] text-[#4c5f5c] hover:bg-[#f1e8fd] hover:text-[#6a24c7]'
               }`}
             >
               <CanvaIcon className="h-4 w-4" />
@@ -164,6 +167,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
           onCreateTemplateFolders={onCreateTemplateFolders}
           onOrganizeByFileType={onOrganizeByFileType}
           onOpenInExplorer={onOpenFolderInExplorer}
+          onCopyPath={onCopyPath}
         />
       </div>
 
@@ -204,12 +208,47 @@ export const DateGrid: React.FC<DateGridProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Dates · Newest First ({visibleDates.length})
           </h2>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8eded] px-3 py-1 text-[11px] font-semibold text-[#5d6b69]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef2f2] px-3 py-1 text-[11px] font-semibold text-[#5d6b69]">
             <Upload className="h-3 w-3 text-[#1a9383]" />
             Drop files here to auto-increment V{nextVer}-R{nextRev}
           </span>
         </div>
 
+        {visibleDates.length === 0 && project.uncategorizedFiles.length === 0 ? (
+          <div className="rounded-[16px] bg-white px-6 py-12 text-center">
+            <p className="text-sm font-bold text-[#0d211e]">
+              Project folder ready for assets
+            </p>
+            <p className="mt-1 text-xs text-[#5d6b69]">
+              Drag &amp; drop files anywhere in this view to auto-name them, or open the folder in
+              Explorer to start working.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onCopyPath) {
+                    onCopyPath(project.folderPath);
+                  } else if (typeof window.kimp !== 'undefined') {
+                    void window.kimp.copyToClipboard(project.folderPath);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#eef2f2] px-4 py-2 text-xs font-bold text-[#055949] transition-colors hover:bg-[#e2eae9]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy Folder Path
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFolderInExplorer(project.folderPath)}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#1a9383] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#26a69a]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open Project Folder
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {project.uncategorizedFiles.length > 0 && (
             <UncategorizedFolderCard
@@ -282,6 +321,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
             </div>
           ))}
         </div>
+        )}
       </section>
 
       {/* Project Subfolders */}
@@ -303,7 +343,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
                     onSelectFolder(folder);
                   }
                 }}
-                className="group flex cursor-pointer items-center justify-between gap-3 rounded-[12px] bg-white px-4 py-3.5 transition-colors hover:bg-[#edf7f5]"
+                className="group flex cursor-pointer items-center justify-between gap-3 rounded-[14px] bg-white px-4 py-3.5 transition-colors hover:bg-[#edf7f5]"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-[#e2f2ef] text-[#055949] transition-colors group-hover:bg-[#1a9383] group-hover:text-white">

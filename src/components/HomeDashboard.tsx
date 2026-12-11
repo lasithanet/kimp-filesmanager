@@ -5,6 +5,7 @@ import {
   Clock,
   ExternalLink,
   FolderOpen,
+  FolderPlus,
   FolderSearch,
   Layers,
   Users,
@@ -33,6 +34,7 @@ interface HomeDashboardProps {
   onFilterByDesigner: (designerCode: string) => void;
   onSelectRootFolder: () => void;
   onOpenFolderInExplorer: (folderPath: string) => void;
+  onCreateProject: () => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -44,6 +46,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenRootUncategorized,
   onSelectRootFolder,
   onOpenFolderInExplorer,
+  onCreateProject,
 }) => {
   const totalProjects = useMemo(
     () => hierarchy.clients.reduce((sum, c) => sum + c.projectCount, 0),
@@ -105,6 +108,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={onCreateProject}
+              className="inline-flex items-center gap-2 rounded-[8px] bg-[#1a9383] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#26a69a]"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Create Project
+            </button>
             {hierarchy.rootUncategorizedFiles.length > 0 && (
               <button
                 type="button"
@@ -119,7 +130,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <button
               type="button"
               onClick={onSelectRootFolder}
-              className="inline-flex items-center gap-2 rounded-[8px] bg-[#1a9383] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#26a69a]"
+              className="inline-flex items-center gap-2 rounded-[8px] bg-[#e8eded] px-5 py-3 text-sm font-bold text-[#055949] transition-colors hover:bg-[#dce5e4]"
             >
               <FolderOpen className="h-4 w-4" />
               Select Another Folder
@@ -152,6 +163,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onCreateProject}
+              className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-[#1a9383] px-4 text-xs font-bold text-white transition-colors hover:bg-[#26a69a]"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Create Project
+            </button>
+
             <Tooltip label="Open workspace root in Explorer">
               <button
                 type="button"

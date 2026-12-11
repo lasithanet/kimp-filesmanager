@@ -16,7 +16,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenRecentDir,
 }) => {
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[#f4f6f6] p-8">
+    <div className="flex h-full w-full items-center justify-center bg-[#f8fbfa] p-8">
       <div className="w-full max-w-[680px] rounded-[12px] bg-white p-10">
         <div className="mb-8 flex flex-col items-start gap-5">
           <BrandLogo className="h-11 w-auto" />

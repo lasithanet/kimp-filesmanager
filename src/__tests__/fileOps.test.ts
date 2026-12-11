@@ -6,10 +6,12 @@ import { scanWorkspaceDirectory } from '../../electron/scanner';
 import { buildWorkspaceHierarchy } from '../shared/hierarchy';
 import {
   createPhysicalFolder,
+  createProjectHierarchy,
   createTemplateFolders,
   duplicateAndBumpFile,
   organizeDirectoryByFileType,
   renameFilesWithAssistant,
+  resolveProjectHierarchyPath,
   undoOrganizeOperation,
 } from '../../electron/fileOps';
 import { ConfigStore } from '../../electron/store';
@@ -245,11 +247,11 @@ describe('filesystem engine, fileOps, and ConfigStore integration', () => {
     expect(await exists(renamed[0].newPath)).toBe(true);
   });
 
-  it('persists settings & pre-seeds LM -> Lasitha Madhusanka in ConfigStore', async () => {
+  it('persists settings & default folder templates in ConfigStore', async () => {
     const cfgPath = path.join(tmpDir, 'kimp-config.json');
     const store1 = new ConfigStore(cfgPath);
     const initial = await store1.load();
-    expect(initial.designerMappings.LM).toBe('Lasitha Madhusanka');
+    expect(initial.designerMappings).toEqual({});
     expect(initial.folderTemplates[0].folders).toEqual([
       '01_Source',
       '02_Exports',
@@ -267,5 +269,97 @@ describe('filesystem engine, fileOps, and ConfigStore integration', () => {
     expect(reloaded.lastRootDir).toBe(path.resolve(tmpDir));
     expect(reloaded.recentRootDirs[0]).toBe(path.resolve(tmpDir));
     expect(reloaded.designerMappings.AK).toBe('Amaya Perera');
+  });
+
+  it('creates project folder hierarchy [Year]/[Month]/[Date]/[Client]/[Project], fuzzy-reuses existing folders, supports custom subfolders, and surfaces new empty projects', async () => {
+    // 1. Fresh workspace falls back to standard formats: YYYY / MMMM-YYYY / DD-MMMM-YYYY / Client / Project
+    const fresh = await createProjectHierarchy({
+      rootDir: tmpDir,
+      clientName: 'AcmeStudio',
+      projectName: 'Spring Campaign',
+      dateStr: '01-Mar-2026',
+      customSubfolders: ['01_Source', '02_Exports', 'Print Ready'],
+    });
+
+    expect(fresh.alreadyExisted).toBe(false);
+    expect(fresh.projectPath).toBe(
+      path.join(tmpDir, '2026', 'March-2026', '01-March-2026', 'AcmeStudio', 'Spring Campaign')
+    );
+    expect(await exists(fresh.projectPath)).toBe(true);
+    expect(await exists(path.join(fresh.projectPath, '01_Source'))).toBe(true);
+    expect(await exists(path.join(fresh.projectPath, '02_Exports'))).toBe(true);
+    expect(await exists(path.join(fresh.projectPath, 'Print Ready'))).toBe(true);
+    expect(fresh.customSubfoldersCreated).toEqual(['01_Source', '02_Exports', 'Print Ready']);
+
+    // 2. Fuzzy reuse of existing shorthand Month/Date/Client folders (e.g. Sept-2026 / 1sept26 / LondonFlagShop)
+    const fuzzyClientDir = path.join(tmpDir, '2026', 'Sept-2026', '1sept26', 'LondonFlagShop');
+    await fs.mkdir(fuzzyClientDir, { recursive: true });
+
+    const preview = await resolveProjectHierarchyPath({
+      rootDir: tmpDir,
+      clientName: 'londonflagshop',
+      projectName: 'Autumn Banner',
+      dateStr: '01-Sep-2026',
+    });
+    expect(preview.levels.map((l) => ({ level: l.level, name: l.name, reused: l.reused }))).toEqual([
+      { level: 'year', name: '2026', reused: true },
+      { level: 'month', name: 'Sept-2026', reused: true },
+      { level: 'date', name: '1sept26', reused: true },
+      { level: 'client', name: 'LondonFlagShop', reused: true },
+      { level: 'project', name: 'Autumn Banner', reused: false },
+    ]);
+
+    const reusedRes = await createProjectHierarchy({
+      rootDir: tmpDir,
+      clientName: 'londonflagshop',
+      projectName: 'Autumn Banner',
+      dateStr: '01-Sep-2026',
+    });
+    expect(reusedRes.projectPath).toBe(path.join(fuzzyClientDir, 'Autumn Banner'));
+    expect(await exists(reusedRes.projectPath)).toBe(true);
+    // Did NOT create a duplicate September-2026 or 01-September-2026 folder
+    expect(await exists(path.join(tmpDir, '2026', 'September-2026'))).toBe(false);
+    expect(await exists(path.join(tmpDir, '2026', 'Sept-2026', '01-September-2026'))).toBe(false);
+
+    // 3. When workspace root itself IS the Year folder (e.g. `.../2026`), reuse it without creating `2026/2026`
+    const yearRoot = path.join(tmpDir, '2026');
+    const dec11Client = path.join(yearRoot, 'December-2026', '11-Dec', 'LondonFlagShop');
+    await fs.mkdir(dec11Client, { recursive: true });
+
+    const inYearRoot = await createProjectHierarchy({
+      rootDir: yearRoot,
+      clientName: 'LondonFlagShop',
+      projectName: 'Test Project',
+      dateStr: '11-Dec-2026',
+    });
+    expect(inYearRoot.projectPath).toBe(path.join(dec11Client, 'Test Project'));
+    expect(await exists(path.join(yearRoot, '2026'))).toBe(false);
+
+    // 4. Empty newly created project + its custom subfolders are surfaced in scanner + hierarchy
+    const scan = await scanWorkspaceDirectory(tmpDir, {
+      userCreatedFolders: [
+        ...fresh.levels.map((l) => l.fullPath),
+        ...fresh.createdPaths,
+      ],
+      userCreatedProjects: [
+        {
+          clientName: fresh.clientName,
+          projectName: fresh.projectName,
+          folderPath: fresh.projectPath,
+          dateStr: fresh.dateStr,
+          createdAt: Date.now(),
+        },
+      ],
+    });
+    const h = buildWorkspaceHierarchy(scan);
+    const acme = h.clients.find((c) => c.name === 'AcmeStudio');
+    expect(acme).toBeDefined();
+    expect(acme?.projects).toHaveLength(1);
+    expect(acme?.projects[0].name).toBe('Spring Campaign');
+    expect(acme?.projects[0].customSubfolders.map((f) => f.name).sort()).toEqual([
+      '01_Source',
+      '02_Exports',
+      'Print Ready',
+    ]);
   });
 });

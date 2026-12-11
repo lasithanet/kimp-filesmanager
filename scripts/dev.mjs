@@ -9,13 +9,29 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
 let electronProcess = null;
+let restartTimer = null;
+
+function stopElectron() {
+  if (!electronProcess) return;
+  const proc = electronProcess;
+  electronProcess = null;
+  proc.removeAllListeners('exit');
+  try {
+    if (process.platform === 'win32' && proc.pid) {
+      spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } else {
+      proc.kill('SIGTERM');
+    }
+  } catch {
+    // Ignore already-exited process
+  }
+}
 
 function launchElectron(devUrl) {
-  if (electronProcess) {
-    electronProcess.removeAllListeners('exit');
-    electronProcess.kill();
-    electronProcess = null;
-  }
+  stopElectron();
 
   electronProcess = spawn(String(electronPath), ['.'], {
     cwd: rootDir,
@@ -44,16 +60,27 @@ async function startDev() {
   const devUrl = `http://localhost:${port}`;
   console.log(`[kimp] Vite dev server running at ${devUrl}`);
 
-  let firstBuildDone = false;
+  // esbuild.watch() fires one initial build per context; wait for both main + preload before first launch
+  let pendingInitialBuilds = 2;
   const restartPlugin = {
     name: 'restart-electron',
     setup(build) {
       build.onEnd((result) => {
         if (result.errors.length > 0) return;
-        if (firstBuildDone) {
+        if (pendingInitialBuilds > 0) {
+          pendingInitialBuilds -= 1;
+          if (pendingInitialBuilds === 0) {
+            console.log('[kimp] Starting Electron in dev mode...');
+            launchElectron(devUrl);
+          }
+          return;
+        }
+        if (restartTimer) clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          restartTimer = null;
           console.log('[kimp] Electron code rebuilt, restarting app...');
           launchElectron(devUrl);
-        }
+        }, 120);
       });
     },
   };
@@ -82,17 +109,11 @@ async function startDev() {
     plugins: [restartPlugin],
   });
 
-  await Promise.all([mainCtx.rebuild(), preloadCtx.rebuild()]);
-  firstBuildDone = true;
   await Promise.all([mainCtx.watch(), preloadCtx.watch()]);
 
-  launchElectron(devUrl);
-
   const cleanup = async () => {
-    if (electronProcess) {
-      electronProcess.removeAllListeners('exit');
-      electronProcess.kill();
-    }
+    if (restartTimer) clearTimeout(restartTimer);
+    stopElectron();
     await Promise.all([mainCtx.dispose(), preloadCtx.dispose(), viteServer.close()]);
     process.exit(0);
   };

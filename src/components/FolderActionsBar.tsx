@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Check,
+  Copy,
   Sparkles,
   ExternalLink,
   Layers,
@@ -17,6 +19,7 @@ interface FolderActionsBarProps {
   onCreateTemplateFolders: (targetDir: string) => void;
   onOrganizeByFileType: (targetDir: string) => void;
   onOpenInExplorer: (targetDir: string) => void;
+  onCopyPath?: (targetDir: string) => void;
   onOpenDropHint?: () => void;
   newFolderLabel?: string;
 }
@@ -26,7 +29,19 @@ export const FolderActionsBar: React.FC<FolderActionsBarProps> = ({
   looseFiles,
   onOrganizeByFileType,
   onOpenInExplorer,
+  onCopyPath,
 }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyPath = () => {
+    if (onCopyPath) {
+      onCopyPath(directory);
+    } else if (typeof window.kimp !== 'undefined') {
+      void window.kimp.copyToClipboard(directory);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
   const extSummary = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const f of looseFiles) {
@@ -62,12 +77,27 @@ export const FolderActionsBar: React.FC<FolderActionsBarProps> = ({
         </Tooltip>
       )}
 
+      <Tooltip label={copied ? 'Copied!' : 'Copy folder path'}>
+        <button
+          type="button"
+          aria-label="Copy folder path"
+          onClick={handleCopyPath}
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${
+            copied
+              ? 'bg-[#1a9383] text-white'
+              : 'bg-[#eef2f2] text-[#4c5f5c] hover:bg-[#e2eae9] hover:text-[#055949]'
+          }`}
+        >
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+        </button>
+      </Tooltip>
+
       <Tooltip label="Open directory in OS Explorer">
         <button
           type="button"
           aria-label="Open directory in OS Explorer"
           onClick={() => onOpenInExplorer(directory)}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#e8eded] text-[#4c5f5c] transition-colors hover:bg-[#dce5e4] hover:text-[#055949]"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#eef2f2] text-[#4c5f5c] transition-colors hover:bg-[#e2eae9] hover:text-[#055949]"
         >
           <ExternalLink className="h-4 w-4" />
         </button>

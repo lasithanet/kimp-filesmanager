@@ -3,8 +3,14 @@ import {
   buildCreativeFilename,
   extractFolderContext,
   formatDateToday,
+  formatStandardDateFolder,
+  formatStandardMonthFolder,
+  formatStandardYearFolder,
   getFileDockCategory,
   isDateLikeFolderName,
+  matchesDateFolder,
+  matchesMonthFolder,
+  matchesYearFolder,
   parseCreativeFilename,
   parseProjectFolderPrefix,
   suggestNextVersionRevision,
@@ -677,8 +683,204 @@ describe('parseCreativeFilename (flexible right-to-left parser)', () => {
     expect(canvaSubFile?.isCanva).toBe(true);
   });
 
+  it('parses flexible compact & 1-digit/2-digit-year dates, mixed _/- dividers, and enforces folder-client priority', () => {
+    const catTestCtx = extractFolderContext(['2026', 'December-2026', '11-Dec', 'Cat', 'test']);
+    expect(catTestCtx?.clientName).toBe('Cat');
+    expect(catTestCtx?.projectName).toBe('test');
+
+    const screenshotCases = [
+      {
+        file: 'cat-test-12x12in-LM-8-dec-2026.png',
+        dateStr: '08-Dec-2026',
+        dim: '12x12in',
+        v: null,
+        r: null,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_9dec2026-v1.png',
+        dateStr: '09-Dec-2026',
+        dim: '12x12in',
+        v: 1,
+        r: null,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_11dec26-v2.png',
+        dateStr: '11-Dec-2026',
+        dim: '12x12in',
+        v: 2,
+        r: null,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_11dec26-v2-r1.png',
+        dateStr: '11-Dec-2026',
+        dim: '12x12in',
+        v: 2,
+        r: 1,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_9dec26-v3-r1.png',
+        dateStr: '09-Dec-2026',
+        dim: '12x12in',
+        v: 3,
+        r: 1,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_9dec26-v3-r1-preview.png',
+        dateStr: '09-Dec-2026',
+        dim: '12x12in',
+        v: 3,
+        r: 1,
+        mockup: true,
+      },
+      {
+        file: 'cat_test_LM_9dec2026-v1.png',
+        dateStr: '09-Dec-2026',
+        dim: null,
+        v: 1,
+        r: null,
+        mockup: false,
+      },
+      {
+        file: 'cat_test-LM-9dec2026-v1.png',
+        dateStr: '09-Dec-2026',
+        dim: null,
+        v: 1,
+        r: null,
+        mockup: false,
+      },
+      {
+        file: 'cat_test_12x12in_LM_9dec26-v3-r1-mockup.png',
+        dateStr: '09-Dec-2026',
+        dim: '12x12in',
+        v: 3,
+        r: 1,
+        mockup: true,
+      },
+      {
+        file: 'cat_test_12x12in_LM_11dec26-v2-mockup.png',
+        dateStr: '11-Dec-2026',
+        dim: '12x12in',
+        v: 2,
+        r: null,
+        mockup: true,
+      },
+      {
+        file: 'cat-test-LM-20dec2026-v1.png',
+        dateStr: '20-Dec-2026',
+        dim: null,
+        v: 1,
+        r: null,
+        mockup: false,
+      },
+    ];
+
+    for (const tc of screenshotCases) {
+      const res = parseCreativeFilename(tc.file, catTestCtx);
+      expect(res, `Expected ${tc.file} to parse`).not.toBeNull();
+      // Folder `Cat > test` and file `cat-test` / `cat_test` match -> always use unified folder name
+      expect(res?.clientName).toBe('Cat');
+      expect(res?.projectName).toBe('test');
+      expect(res?.designerCode).toBe('LM');
+      expect(res?.dateStr).toBe(tc.dateStr);
+      expect(res?.dimensions).toBe(tc.dim);
+      expect(res?.version).toBe(tc.v);
+      expect(res?.revision).toBe(tc.r);
+      expect(Boolean(res?.isMockup)).toBe(tc.mockup);
+
+      // Without folder context, standalone parser still handles all date & divider formats cleanly
+      const standalone = parseCreativeFilename(tc.file);
+      expect(standalone, `Expected standalone ${tc.file} to parse`).not.toBeNull();
+      expect(standalone?.dateStr).toBe(tc.dateStr);
+      expect(standalone?.clientName.toLowerCase()).toBe('cat');
+      expect(standalone?.projectName.toLowerCase()).toBe('test');
+    }
+
+    // Delimited client folder (`Cat_Shop > test`) still matches filename with hyphen (`cat-shop_test`)
+    const delimitedCtx = extractFolderContext(['2026', 'December-2026', 'Cat_Shop', 'test']);
+    const mixedDelimFile = parseCreativeFilename('cat-shop_test_12x12in_LM_9dec2026-v1.png', delimitedCtx);
+    expect(mixedDelimFile?.clientName).toBe('Cat_Shop');
+    expect(mixedDelimFile?.projectName).toBe('test');
+
+    // Mismatched client between folder (`Cat > test`) and filename (`Dog-Other`) -> use folder's client & project
+    const mismatchedTwoLevel = parseCreativeFilename(
+      'Dog-Other-12x12in-LM-9dec2026-v1.png',
+      catTestCtx
+    );
+    expect(mismatchedTwoLevel?.clientName).toBe('Cat');
+    expect(mismatchedTwoLevel?.projectName).toBe('test');
+
+    // Mismatched client with single client folder (`Cat` without project subfolder) -> still uses folder as client
+    const catOnlyCtx = extractFolderContext(['2026', 'December-2026', 'Cat']);
+    const mismatchedSingleLevel = parseCreativeFilename(
+      'Dog-Summer Banner-LM-9dec2026-v1.png',
+      catOnlyCtx
+    );
+    expect(mismatchedSingleLevel?.clientName).toBe('Cat');
+    expect(mismatchedSingleLevel?.projectName).toBe('Dog-Summer Banner');
+  });
+
   it('formats dates consistently in DD-Mmm-YYYY', () => {
     const d = new Date(2026, 11, 9);
     expect(formatDateToday(d)).toBe('09-Dec-2026');
+  });
+
+  it('formats standard Year/Month/Date project folders and fuzzy-matches shorthand variants', () => {
+    expect(formatStandardYearFolder(2026)).toBe('2026');
+    expect(formatStandardMonthFolder(2026, 2)).toBe('March-2026');
+    expect(formatStandardMonthFolder(2026, 8)).toBe('September-2026');
+    expect(formatStandardDateFolder(2026, 2, 1)).toBe('01-March-2026');
+    expect(formatStandardDateFolder(2026, 2, 3)).toBe('03-March-2026');
+
+    expect(matchesYearFolder('2026', 2026)).toBe(true);
+    expect(matchesYearFolder('2025', 2026)).toBe(false);
+
+    // Month variants for March 2026 (monthIdx = 2)
+    for (const name of [
+      'March-2026',
+      'mar2026',
+      'march2026',
+      'mar26',
+      'Mar-26',
+      '2026-March',
+      '2026mar',
+      '03-March',
+      'March',
+      '2026-03',
+      '03-2026',
+    ]) {
+      expect(matchesMonthFolder(name, 2026, 2), `Expected "${name}" to match March 2026`).toBe(
+        true
+      );
+    }
+    expect(matchesMonthFolder('Sept-2026', 2026, 8)).toBe(true);
+    expect(matchesMonthFolder('sept26', 2026, 8)).toBe(true);
+    expect(matchesMonthFolder('April-2026', 2026, 2)).toBe(false);
+    expect(matchesMonthFolder('mar2025', 2026, 2)).toBe(false);
+
+    // Date variants
+    expect(matchesDateFolder('12apr2026', 2026, 3, 12)).toBe(true);
+    expect(matchesDateFolder('1sept26', 2026, 8, 1)).toBe(true);
+    expect(matchesDateFolder('02jan2026', 2026, 0, 2)).toBe(true);
+    expect(matchesDateFolder('1-sep-2026', 2026, 8, 1)).toBe(true);
+    expect(matchesDateFolder('11-Dec', 2026, 11, 11)).toBe(true);
+    expect(matchesDateFolder('11Dec', 2026, 11, 11)).toBe(true);
+    expect(matchesDateFolder('01-March-2026', 2026, 2, 1)).toBe(true);
+    expect(matchesDateFolder('Dec 11, 2026', 2026, 11, 11)).toBe(true);
+    expect(matchesDateFolder('2026-12-11', 2026, 11, 11)).toBe(true);
+    expect(matchesDateFolder('11', 2026, 11, 11)).toBe(true);
+    expect(matchesDateFolder('12-Dec', 2026, 11, 11)).toBe(false);
+    expect(matchesDateFolder('1sept25', 2026, 8, 1)).toBe(false);
+
+    // Compact dates are also recognized as date-like folders so scanner never treats them as clients
+    for (const compactDate of ['12apr2026', '1sept26', '02jan2026', '1-sep-2026', '11Dec']) {
+      expect(isDateLikeFolderName(compactDate), `Expected "${compactDate}" to be date-like`).toBe(
+        true
+      );
+    }
   });
 });

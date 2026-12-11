@@ -4,6 +4,7 @@ import {
   ScannedFile,
   ScannedFolder,
   ScanProgressPayload,
+  UserCreatedProjectRecord,
   WorkspaceScanResult,
 } from '../src/shared/types';
 import {
@@ -67,6 +68,7 @@ async function mapWithConcurrency<T, R>(
 
 export interface ScanOptions {
   userCreatedFolders?: Iterable<string>;
+  userCreatedProjects?: UserCreatedProjectRecord[];
   onProgress?: (progress: ScanProgressPayload) => void;
 }
 
@@ -95,6 +97,18 @@ export async function scanWorkspaceDirectory(
     }
   }
 
+  const rootNormKey = normalizeFolderKey(resolvedRoot);
+  const projectRecordByKey = new Map<string, UserCreatedProjectRecord>();
+  for (const rec of options.userCreatedProjects ?? []) {
+    const k = normalizeFolderKey(rec.folderPath);
+    if (k === rootNormKey || k.startsWith(`${rootNormKey}/`)) {
+      projectRecordByKey.set(k, rec);
+      userCreatedSet.add(k);
+    }
+  }
+  const existingUserCreatedProjects: UserCreatedProjectRecord[] = [];
+  const seenExistingProjects = new Set<string>();
+
   const validFiles: ScannedFile[] = [];
   const unmatchedFiles: ScannedFile[] = [];
   const validFolders: ScannedFolder[] = [];
@@ -119,18 +133,34 @@ export async function scanWorkspaceDirectory(
     directValidFiles: number;
     validSubfolderCount: number;
     totalValidFiles: number;
+    hasUserCreatedProject: boolean;
   }
 
   async function walkDir(
     dirPath: string,
     isRoot: boolean,
-    ancestorFolderNames: string[]
+    ancestorFolderNames: string[],
+    insideUserCreatedProject = false
   ): Promise<DirWalkResult> {
+    const dirNormKey = normalizeFolderKey(dirPath);
+    const matchedProjectRec = projectRecordByKey.get(dirNormKey);
+    const isThisUserCreatedProject = Boolean(matchedProjectRec);
+    if (matchedProjectRec && !seenExistingProjects.has(dirNormKey)) {
+      seenExistingProjects.add(dirNormKey);
+      existingUserCreatedProjects.push(matchedProjectRec);
+    }
+    const nextInsideProject = insideUserCreatedProject || isThisUserCreatedProject;
+
     let entries;
     try {
       entries = await fs.readdir(dirPath, { withFileTypes: true });
     } catch {
-      return { directValidFiles: 0, validSubfolderCount: 0, totalValidFiles: 0 };
+      return {
+        directValidFiles: 0,
+        validSubfolderCount: 0,
+        totalValidFiles: 0,
+        hasUserCreatedProject: isThisUserCreatedProject,
+      };
     }
 
     const dirName = isRoot ? path.basename(resolvedRoot) : path.basename(dirPath);
@@ -267,19 +297,27 @@ export async function scanWorkspaceDirectory(
 
     // Traverse child subdirectories concurrently (bounded to 8 at a time)
     const childResults = await mapWithConcurrency(childDirs, 8, async (cd) => {
-      const childStats = await walkDir(cd.fullPath, false, [...ancestorFolderNames, cd.name]);
+      const childStats = await walkDir(
+        cd.fullPath,
+        false,
+        [...ancestorFolderNames, cd.name],
+        nextInsideProject
+      );
       return { cd, childStats };
     });
 
     const directValidFiles = scannedMatchedFiles.length;
     let validSubfolderCount = 0;
     let totalValidFiles = directValidFiles;
+    let hasUserCreatedProject = isThisUserCreatedProject;
     const tentativeUserFolders: ScannedFolder[] = [];
 
-    // Stat only valid folders (and tentative user-created folders)
+    // Stat only valid folders (and tentative user-created folders / user-created project branches)
     const foldersToStat = childResults.filter(
       ({ cd, childStats }) =>
-        childStats.totalValidFiles > 0 || userCreatedSet.has(normalizeFolderKey(cd.fullPath))
+        childStats.totalValidFiles > 0 ||
+        childStats.hasUserCreatedProject ||
+        userCreatedSet.has(normalizeFolderKey(cd.fullPath))
     );
 
     const folderStatsWithMtime = await mapWithConcurrency(
@@ -298,7 +336,10 @@ export async function scanWorkspaceDirectory(
     );
 
     for (const { cd, childStats, mtimeMs } of folderStatsWithMtime) {
-      if (childStats.totalValidFiles > 0) {
+      if (childStats.hasUserCreatedProject) {
+        hasUserCreatedProject = true;
+      }
+      if (childStats.totalValidFiles > 0 || childStats.hasUserCreatedProject) {
         validSubfolderCount++;
         totalValidFiles += childStats.totalValidFiles;
         validFolders.push({
@@ -311,7 +352,7 @@ export async function scanWorkspaceDirectory(
           directFileCount: childStats.directValidFiles,
           directSubfolderCount: childStats.validSubfolderCount,
           totalFileCount: childStats.totalValidFiles,
-          isUserCreated: false,
+          isUserCreated: childStats.totalValidFiles === 0 && childStats.hasUserCreatedProject,
         });
       } else {
         tentativeUserFolders.push({
@@ -329,14 +370,14 @@ export async function scanWorkspaceDirectory(
       }
     }
 
-    if (totalValidFiles > 0) {
+    if (totalValidFiles > 0 || hasUserCreatedProject || nextInsideProject) {
       for (const uf of tentativeUserFolders) {
         validSubfolderCount++;
         validFolders.push(uf);
       }
     }
 
-    return { directValidFiles, validSubfolderCount, totalValidFiles };
+    return { directValidFiles, validSubfolderCount, totalValidFiles, hasUserCreatedProject };
   }
 
   await walkDir(resolvedRoot, true, []);
@@ -349,6 +390,7 @@ export async function scanWorkspaceDirectory(
     files: validFiles,
     unmatchedFiles,
     folders: validFolders,
+    userCreatedProjects: existingUserCreatedProjects,
     totalScannedFiles,
     ignoredFileCount,
   };

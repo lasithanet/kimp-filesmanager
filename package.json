@@ -1,6 +1,6 @@
 {
   "name": "kimp-filesmanager",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Kimp Creative Asset & Client File Manager — Electron Desktop App",
   "repository": "https://github.com/lasithanet/kimp-filesmanager",
   "main": "dist-electron/main.cjs",

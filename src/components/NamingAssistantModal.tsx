@@ -54,6 +54,7 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
   const [dateStr, setDateStr] = useState(formatDateToday());
   const [version, setVersion] = useState<number | null>(1);
   const [revision, setRevision] = useState<number | null>(1);
+  const [additionalText, setAdditionalText] = useState('');
   const [transferMode, setTransferMode] = useState<'rename' | 'move' | 'copy'>('rename');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +104,7 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
     setDimensions(detectedDimensions);
     setDesignerCode(existingParsed?.designerCode || defaultDesigner);
     setDateStr(formatDateToday());
+    setAdditionalText('');
     setTransferMode(payload.isExternalDrop ? 'copy' : 'rename');
 
     if (matchedProject && matchedProject.allFiles.length > 0) {
@@ -178,6 +180,7 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
             dateStr,
             version,
             revision: itemRevision,
+            additionalText: additionalText.trim() || null,
             extension: ext,
           })
         : origName;
@@ -191,7 +194,7 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
         revision: itemRevision,
       };
     });
-  }, [payload, clientName, projectName, dimensions, designerCode, dateStr, version, revision]);
+  }, [payload, clientName, projectName, dimensions, designerCode, dateStr, version, revision, additionalText]);
 
   useEffect(() => {
     if (!payload) return;
@@ -235,6 +238,7 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
         dateStr: parseDateString(dateStr)!.normalized,
         version: row.version,
         revision: row.revision,
+        additionalText: additionalText.trim() || null,
         mode: transferMode,
       }));
       await onApply(requests);
@@ -419,6 +423,20 @@ export const NamingAssistantModal: React.FC<NamingAssistantModalProps> = ({
                 className="h-10 w-full rounded-[8px] bg-[#e8eded] px-3 text-sm font-extrabold tabular-nums text-[#055949] placeholder:font-semibold placeholder:text-[#a4a7aa] focus:bg-[#edf7f5]"
               />
             </div>
+          </div>
+
+          {/* Optional Additional Trailing Text */}
+          <div>
+            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
+              Additional Text at End (Optional)
+            </label>
+            <input
+              type="text"
+              value={additionalText}
+              onChange={(e) => setAdditionalText(e.target.value)}
+              placeholder="e.g., Mockup, Preview, PrintReady, 01"
+              className="h-10 w-full rounded-[8px] bg-[#e8eded] px-3.5 text-sm font-semibold text-[#0d211e] placeholder-[#7f8c8a] focus:bg-[#edf7f5]"
+            />
           </div>
 
           {/* Smart Suggestion Strip */}

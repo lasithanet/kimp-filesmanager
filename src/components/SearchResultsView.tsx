@@ -19,6 +19,7 @@ interface SearchResultsViewProps {
   onOpenFile: (file: ScannedFile) => void;
   onFileContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
   onOpenNamingAssistant: (file: ScannedFile) => void;
+  onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
@@ -33,6 +34,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   onOpenFile,
   onFileContextMenu,
   onOpenNamingAssistant,
+  onMoveToTrash,
 }) => {
   const selection = useFileSelection(files);
   const isEmpty = clients.length === 0 && projects.length === 0 && files.length === 0;
@@ -184,6 +186,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             totalCount={files.length}
             onSelectAll={selection.selectAll}
             onClear={selection.clearSelection}
+            onMoveToTrash={onMoveToTrash}
           />
           {layout === 'grid' ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

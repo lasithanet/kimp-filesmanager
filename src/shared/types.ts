@@ -87,6 +87,14 @@ export interface ScannedFolder {
   isUserCreated?: boolean;
 }
 
+export interface UserCreatedProjectRecord {
+  clientName: string;
+  projectName: string;
+  folderPath: string;
+  dateStr: string; // DD-Mmm-YYYY
+  createdAt: number;
+}
+
 export interface WorkspaceScanResult {
   rootDir: string;
   rootName: string;
@@ -94,6 +102,7 @@ export interface WorkspaceScanResult {
   files: ScannedFile[];
   unmatchedFiles?: ScannedFile[];
   folders: ScannedFolder[];
+  userCreatedProjects?: UserCreatedProjectRecord[];
   totalScannedFiles: number;
   ignoredFileCount: number;
 }
@@ -120,6 +129,7 @@ export interface AppSettings {
   defaultViewMode: 'grouped' | 'flat';
   defaultLayout: 'grid' | 'list';
   userCreatedFolders?: string[];
+  userCreatedProjects?: UserCreatedProjectRecord[];
   canvaProjectIds?: string[];
 }
 
@@ -156,6 +166,7 @@ export interface RenameFileItemRequest {
   dateStr: string;
   version: number | null;
   revision: number | null;
+  additionalText?: string | null;
   mode: 'rename' | 'move' | 'copy';
 }
 
@@ -184,6 +195,44 @@ export interface CreateTemplateFoldersResult {
   directory: string;
   created: string[];
   existed: string[];
+}
+
+export interface CreateProjectRequest {
+  rootDir: string;
+  clientName: string;
+  projectName: string;
+  dateStr?: string; // DD-Mmm-YYYY (defaults to today)
+  customSubfolders?: string[];
+}
+
+export interface ResolvedHierarchyLevel {
+  level: 'year' | 'month' | 'date' | 'client' | 'project';
+  name: string;
+  fullPath: string;
+  reused: boolean;
+}
+
+export interface CreateProjectPreviewResult {
+  dateStr: string;
+  levels: ResolvedHierarchyLevel[];
+  projectPath: string;
+  alreadyExisted: boolean;
+}
+
+export interface CreateProjectResult {
+  clientName: string;
+  projectName: string;
+  dateStr: string;
+  projectPath: string;
+  levels: ResolvedHierarchyLevel[];
+  createdPaths: string[];
+  customSubfoldersCreated: string[];
+  alreadyExisted: boolean;
+}
+
+export interface MoveToTrashResult {
+  trashedPaths: string[];
+  failed: Array<{ path: string; error: string }>;
 }
 
 export interface ClientSummary {
@@ -302,11 +351,14 @@ export interface KimpApi {
 
   createFolder: (parentDir: string, folderName: string) => Promise<CreateFolderResult>;
   createTemplateFolders: (parentDir: string, folderNames: string[]) => Promise<CreateTemplateFoldersResult>;
+  previewCreateProject: (request: CreateProjectRequest) => Promise<CreateProjectPreviewResult>;
+  createProject: (request: CreateProjectRequest) => Promise<CreateProjectResult>;
   duplicateAndBump: (filePath: string, bumpType: 'revision' | 'version') => Promise<DuplicateBumpResult>;
   renameFilesWithAssistant: (items: RenameFileItemRequest[]) => Promise<RenameFileItemResult[]>;
 
   organizeByFileType: (directory: string) => Promise<OrganizeResult>;
   undoOrganize: (operation: OrganizeResult) => Promise<UndoOrganizeResult>;
+  moveFilesToTrash: (filePaths: string[]) => Promise<MoveToTrashResult>;
 
   getPathForFile: (file: File) => string;
   getMediaUrl: (filePath: string, mtimeMs?: number, thumb?: boolean) => string;

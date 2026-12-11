@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultViewMode: 'grouped',
   defaultLayout: 'grid',
   userCreatedFolders: [],
+  userCreatedProjects: [],
   canvaProjectIds: [],
 };
 
@@ -73,6 +74,10 @@ export class ConfigStore {
         partial.canvaProjectIds !== undefined
           ? partial.canvaProjectIds
           : current.canvaProjectIds,
+      userCreatedProjects:
+        partial.userCreatedProjects !== undefined
+          ? partial.userCreatedProjects
+          : current.userCreatedProjects,
     });
 
     // Automatically push lastRootDir into recentRootDirs when updated
@@ -128,6 +133,19 @@ export class ConfigStore {
       defaultLayout: input.defaultLayout === 'list' ? 'list' : 'grid',
       userCreatedFolders: Array.isArray(input.userCreatedFolders)
         ? input.userCreatedFolders.filter((x): x is string => typeof x === 'string')
+        : [],
+      userCreatedProjects: Array.isArray(input.userCreatedProjects)
+        ? input.userCreatedProjects.filter(
+            (p): p is NonNullable<AppSettings['userCreatedProjects']>[number] =>
+              Boolean(
+                p &&
+                  typeof p === 'object' &&
+                  typeof p.clientName === 'string' &&
+                  typeof p.projectName === 'string' &&
+                  typeof p.folderPath === 'string' &&
+                  typeof p.dateStr === 'string'
+              )
+          )
         : [],
       canvaProjectIds: Array.isArray(input.canvaProjectIds)
         ? Array.from(new Set(input.canvaProjectIds.filter((x): x is string => typeof x === 'string')))

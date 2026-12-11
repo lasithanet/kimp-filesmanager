@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppSettings,
   ClientSummary,
+  CreateProjectRequest,
   DateGroupSummary,
   FilterState,
   OrganizeResult,
@@ -29,6 +30,8 @@ import { UncategorizedView } from './components/UncategorizedView';
 import { SearchResultsView } from './components/SearchResultsView';
 import { ContextMenu, ContextMenuState } from './components/ContextMenu';
 import { NewFolderModal } from './components/NewFolderModal';
+import { CreateProjectModal } from './components/CreateProjectModal';
+import { TrashConfirmModal } from './components/TrashConfirmModal';
 import {
   NamingAssistantModal,
   NamingAssistantPayload,
@@ -99,6 +102,11 @@ export const App: React.FC = () => {
   // Overlays & modals
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [newFolderDir, setNewFolderDir] = useState<string | null>(null);
+  const [createProjectModal, setCreateProjectModal] = useState<{
+    open: boolean;
+    lockedClientName: string | null;
+  }>({ open: false, lockedClientName: null });
+  const [trashConfirmFiles, setTrashConfirmFiles] = useState<ScannedFile[] | null>(null);
   const [namingPayload, setNamingPayload] = useState<NamingAssistantPayload | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -508,6 +516,15 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleCopyPath = async (targetPath: string) => {
+    await window.kimp.copyToClipboard(targetPath);
+    pushToast({
+      tone: 'info',
+      title: 'Copied path to clipboard',
+      detail: targetPath,
+    });
+  };
+
   const handleCreateFolder = async (parentDir: string, folderName: string) => {
     const res = await window.kimp.createFolder(parentDir, folderName);
     if (activeRootRef.current) {
@@ -643,9 +660,80 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleCreateProject = async (request: CreateProjectRequest) => {
+    const res = await window.kimp.createProject(request);
+    if (activeRootRef.current) {
+      await performScan(activeRootRef.current, true);
+    }
+    try {
+      const latestSettings = await window.kimp.getSettings();
+      setSettings(latestSettings);
+    } catch {
+      // Non-fatal
+    }
+
+    const reusedCount = res.levels.filter((l) => l.reused).length;
+    const detailParts: string[] = [];
+    if (reusedCount > 0) {
+      detailParts.push(`Reused ${reusedCount} existing ${reusedCount === 1 ? 'folder' : 'folders'}`);
+    }
+    if (res.customSubfoldersCreated.length > 0) {
+      detailParts.push(`Added: ${res.customSubfoldersCreated.join(', ')}`);
+    }
+
+    pushToast({
+      tone: res.alreadyExisted ? 'info' : 'success',
+      title: res.alreadyExisted
+        ? `Opened existing project "${res.projectName}"`
+        : `Created project "${res.projectName}"`,
+      detail: detailParts.length > 0 ? detailParts.join(' · ') : res.projectPath,
+    });
+
+    const cId = res.clientName.toLowerCase();
+    const pId = `${cId}::${res.projectName.toLowerCase()}`;
+    setRoute({ kind: 'project', clientId: cId, projectId: pId });
+  };
+
   const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) => {
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, file });
+  };
+
+  const handleConfirmMoveToTrash = async (files: ScannedFile[]) => {
+    const paths = files.map((f) => f.fullPath).filter(Boolean);
+    if (paths.length === 0) return;
+    try {
+      const res = await window.kimp.moveFilesToTrash(paths);
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, true);
+      }
+
+      if (res.trashedPaths.length > 0) {
+        pushToast({
+          tone: 'success',
+          title: `Moved ${res.trashedPaths.length} ${
+            res.trashedPaths.length === 1 ? 'file' : 'files'
+          } to Recycle Bin`,
+          detail:
+            res.trashedPaths.length === 1 ? files[0]?.name : undefined,
+        });
+      }
+      if (res.failed.length > 0) {
+        pushToast({
+          tone: 'error',
+          title: `Failed to move ${res.failed.length} ${
+            res.failed.length === 1 ? 'file' : 'files'
+          } to Recycle Bin`,
+          detail: res.failed[0].error,
+        });
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Move to Recycle Bin failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   const canvaProjectIdSet = useMemo(
@@ -679,11 +767,13 @@ export const App: React.FC = () => {
   // Loading state
   if (isBooting) {
     return (
-      <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#eef3f2]">
         <TitleBar />
-        <div className="flex flex-1 items-center justify-center">
-          <div className="rounded-[12px] bg-white px-8 py-6 text-center">
-            <p className="text-sm font-bold text-[#055949]">Loading workspace…</p>
+        <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3">
+          <div className="flex h-full w-full items-center justify-center rounded-[22px] bg-[#f8fbfa]">
+            <div className="rounded-[12px] bg-white px-8 py-6 text-center">
+              <p className="text-sm font-bold text-[#055949]">Loading workspace…</p>
+            </div>
           </div>
         </div>
       </div>
@@ -693,15 +783,17 @@ export const App: React.FC = () => {
   // Empty / Welcome Screen when no root folder is loaded
   if (!hierarchy) {
     return (
-      <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#eef3f2]">
         <TitleBar />
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <WelcomeScreen
-            recentDirs={settings.recentRootDirs}
-            errorMessage={bootError}
-            onSelectRootFolder={handleSelectRootFolder}
-            onOpenRecentDir={(dir) => void openWorkspaceRoot(dir, true)}
-          />
+        <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3">
+          <div className="h-full w-full overflow-hidden rounded-[22px] bg-[#f8fbfa]">
+            <WelcomeScreen
+              recentDirs={settings.recentRootDirs}
+              errorMessage={bootError}
+              onSelectRootFolder={handleSelectRootFolder}
+              onOpenRecentDir={(dir) => void openWorkspaceRoot(dir, true)}
+            />
+          </div>
         </div>
         <ToastContainer
           toasts={toasts}
@@ -713,7 +805,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#f4f6f6]">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#eef3f2]">
       <TitleBar />
       <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* Fixed Left Sidebar */}
@@ -741,8 +833,9 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Right Main Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Right Main Area — Rounded Floating Sheet */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden pb-3 pr-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-[#f8fbfa]">
         <TopBar
           breadcrumbs={breadcrumbs}
           hierarchy={hierarchy}
@@ -763,7 +856,7 @@ export const App: React.FC = () => {
         />
 
         {/* Scrollable Content Canvas */}
-        <main className="flex-1 overflow-y-auto px-7 pb-10 pt-2">
+        <main className="flex-1 overflow-y-auto px-7 pb-8 pt-2">
           {route.kind === 'settings' ? (
             <SettingsView
               settings={settings}
@@ -800,6 +893,7 @@ export const App: React.FC = () => {
                   isExternalDrop: false,
                 })
               }
+              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
             />
           ) : route.kind === 'home' ? (
             <HomeDashboard
@@ -828,6 +922,9 @@ export const App: React.FC = () => {
               }
               onSelectRootFolder={handleSelectRootFolder}
               onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onCreateProject={() =>
+                setCreateProjectModal({ open: true, lockedClientName: null })
+              }
             />
           ) : route.kind === 'clients' ? (
             <ClientGrid
@@ -880,6 +977,9 @@ export const App: React.FC = () => {
                 })
               }
               onNewFolder={(dir) => setNewFolderDir(dir)}
+              onCreateProject={(clientName) =>
+                setCreateProjectModal({ open: true, lockedClientName: clientName })
+              }
               onCreateTemplateFolders={handleCreateTemplateFolders}
               onOrganizeByFileType={handleOrganizeByFileType}
               canvaProjectIds={canvaProjectIdSet}
@@ -917,6 +1017,7 @@ export const App: React.FC = () => {
                 })
               }
               onOpenFolderInExplorer={handleOpenFolderInExplorer}
+              onCopyPath={handleCopyPath}
               onDropExternalFiles={(paths, targetDir, clientName, projectName) =>
                 setNamingPayload({
                   sourcePaths: paths,
@@ -945,6 +1046,7 @@ export const App: React.FC = () => {
               onChangeLayout={setLayout}
               onOpenFile={handleOpenFile}
               onContextMenu={handleFileContextMenu}
+              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
             />
           ) : route.kind === 'folder' && activeFolder ? (
             <FolderView
@@ -988,6 +1090,7 @@ export const App: React.FC = () => {
               onNewFolder={(dir) => setNewFolderDir(dir)}
               onCreateTemplateFolders={handleCreateTemplateFolders}
               onOrganizeByFileType={handleOrganizeByFileType}
+              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
             />
           ) : route.kind === 'uncategorized' ? (
             <UncategorizedView
@@ -1032,9 +1135,11 @@ export const App: React.FC = () => {
                   setRoute({ kind: 'clients' });
                 }
               }}
+              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
             />
           ) : null}
         </main>
+        </div>
       </div>
 
       {/* Overlays */}
@@ -1044,6 +1149,7 @@ export const App: React.FC = () => {
         onOpenFile={handleOpenFile}
         onRevealInExplorer={handleRevealInExplorer}
         onCopyFormattedName={handleCopyFormattedName}
+        onCopyFilePath={(file) => void handleCopyPath(file.fullPath)}
         onOpenNamingAssistant={(file) =>
           setNamingPayload({
             sourcePaths: [file.fullPath],
@@ -1053,12 +1159,29 @@ export const App: React.FC = () => {
             isExternalDrop: false,
           })
         }
+        onMoveToTrash={(file) => setTrashConfirmFiles([file])}
+      />
+
+      <TrashConfirmModal
+        files={trashConfirmFiles}
+        onClose={() => setTrashConfirmFiles(null)}
+        onConfirm={handleConfirmMoveToTrash}
       />
 
       <NewFolderModal
         targetDir={newFolderDir}
         onClose={() => setNewFolderDir(null)}
         onCreate={handleCreateFolder}
+      />
+
+      <CreateProjectModal
+        open={createProjectModal.open}
+        rootDir={hierarchy.rootDir}
+        existingClients={hierarchy.clients.map((c) => c.name)}
+        lockedClientName={createProjectModal.lockedClientName}
+        activeTemplate={activeTemplate}
+        onClose={() => setCreateProjectModal({ open: false, lockedClientName: null })}
+        onCreate={handleCreateProject}
       />
 
       <NamingAssistantModal
