@@ -18,7 +18,6 @@ import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { DesignerBadge, Tooltip } from './Tooltip';
 import { FormatChip } from './FormatTile';
 import { DropOverlay, FolderActionsBar } from './FolderActionsBar';
-import { UncategorizedFolderCard } from './UncategorizedFolderCard';
 
 interface ProjectGridProps {
   client: ClientSummary;
@@ -44,7 +43,6 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
   activeTemplate,
   onSelectProject,
   onSelectFolder,
-  onOpenUncategorized,
   onOpenFolderInExplorer,
   onDropExternalFiles,
   onNewFolder,
@@ -54,33 +52,38 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
   canvaProjectIds,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [projectFilter, setProjectFilter] = useState<'all' | 'canva' | 'regular'>('all');
+  const [projectFilter, setProjectFilter] = useState<'all' | 'canva' | 'video' | 'regular'>('all');
   const looseFiles = getLooseOrganizableFiles(hierarchy, client.folderPath);
 
   useEffect(() => {
     setProjectFilter('all');
   }, [client.id]);
 
-  const { canvaCount, regularCount, visibleProjects } = useMemo(() => {
+  const { canvaCount, videoCount, regularCount, visibleProjects } = useMemo(() => {
     let canva = 0;
+    let video = 0;
     let regular = 0;
     const filtered: ProjectSummary[] = [];
 
     for (const p of client.projects) {
       const isCanva = p.isCanva || canvaProjectIds.has(p.id);
+      const isVideo =
+        p.extensions.includes('MP4') || p.allFiles.some((f) => f.extension.toLowerCase() === 'mp4');
       if (isCanva) canva++;
+      else if (isVideo) video++;
       else regular++;
 
       if (
         projectFilter === 'all' ||
         (projectFilter === 'canva' && isCanva) ||
-        (projectFilter === 'regular' && !isCanva)
+        (projectFilter === 'video' && isVideo) ||
+        (projectFilter === 'regular' && !isCanva && !isVideo)
       ) {
         filtered.push(p);
       }
     }
 
-    return { canvaCount: canva, regularCount: regular, visibleProjects: filtered };
+    return { canvaCount: canva, videoCount: video, regularCount: regular, visibleProjects: filtered };
   }, [client.projects, canvaProjectIds, projectFilter]);
 
   useEffect(() => {
@@ -187,11 +190,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-1 text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-              Projects ({visibleProjects.length})
-            </h2>
-
-            {canvaCount > 0 && (
+            {(canvaCount > 0 || videoCount > 0) && (
               <div className="inline-flex items-center gap-1 rounded-[10px] bg-[#e8eded] p-1">
                 <button
                   type="button"
@@ -214,27 +213,52 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setProjectFilter('canva')}
-                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-bold transition-colors ${
-                    projectFilter === 'canva'
-                      ? 'bg-[#7d2ae8] text-white'
-                      : 'text-[#6a24c7] hover:bg-[#f1e8fd]'
-                  }`}
-                >
-                  <CanvaIcon className="h-3.5 w-3.5" />
-                  Canva
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                {canvaCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setProjectFilter('canva')}
+                    className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-bold transition-colors ${
                       projectFilter === 'canva'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#f1e8fd] text-[#6a24c7]'
+                        ? 'bg-[#7d2ae8] text-white'
+                        : 'text-[#6a24c7] hover:bg-[#f1e8fd]'
                     }`}
                   >
-                    {canvaCount}
-                  </span>
-                </button>
+                    <CanvaIcon className="h-3.5 w-3.5" />
+                    Canva Projects
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                        projectFilter === 'canva'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#f1e8fd] text-[#6a24c7]'
+                      }`}
+                    >
+                      {canvaCount}
+                    </span>
+                  </button>
+                )}
+
+                {videoCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setProjectFilter('video')}
+                    className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-bold transition-colors ${
+                      projectFilter === 'video'
+                        ? 'bg-[#055949] text-white'
+                        : 'text-[#4c5f5c] hover:bg-white/70 hover:text-[#055949]'
+                    }`}
+                  >
+                    Video Projects
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                        projectFilter === 'video'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#dce6e4] text-[#4c5f5c]'
+                      }`}
+                    >
+                      {videoCount}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -245,7 +269,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
                       : 'text-[#4c5f5c] hover:bg-white'
                   }`}
                 >
-                  Regular
+                  Other Projects
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
                       projectFilter === 'regular'
@@ -261,15 +285,8 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
           </div>
         </div>
 
-        {visibleProjects.length > 0 || (projectFilter === 'all' && client.directUncategorizedFiles.length > 0) ? (
+        {visibleProjects.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {projectFilter === 'all' && client.directUncategorizedFiles.length > 0 && (
-              <UncategorizedFolderCard
-                files={client.directUncategorizedFiles}
-                subtitle="Client files not matching standard naming"
-                onOpen={onOpenUncategorized}
-              />
-            )}
             {visibleProjects.map((project) => {
               const isManualCanva = canvaProjectIds.has(project.id);
               const isCanvaProject = project.isCanva || isManualCanva;
@@ -359,7 +376,9 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
             <p className="text-sm font-bold text-[#0d211e]">
               {projectFilter === 'canva'
                 ? `No Canva projects found for ${client.name}`
-                : `No regular projects found for ${client.name}`}
+                : projectFilter === 'video'
+                  ? `No video projects found for ${client.name}`
+                  : `No other projects found for ${client.name}`}
             </p>
             <p className="mt-1 text-xs text-[#5d6b69]">
               {projectFilter === 'canva'

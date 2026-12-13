@@ -44,6 +44,7 @@ interface DateGridProps {
   onOrganizeByFileType: (targetDir: string) => void;
   isCanvaLabeled: boolean;
   onToggleCanvaProject: (projectId: string) => void;
+  onOpenCanvaLinks: (project: ProjectSummary) => void;
 }
 
 export const DateGrid: React.FC<DateGridProps> = ({
@@ -64,6 +65,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
   onOrganizeByFileType,
   isCanvaLabeled,
   onToggleCanvaProject,
+  onOpenCanvaLinks,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const looseFiles = getLooseOrganizableFiles(hierarchy, project.folderPath);
@@ -146,6 +148,16 @@ export const DateGrid: React.FC<DateGridProps> = ({
               <CanvaIcon className="h-4 w-4" />
               {isCanvaLabeled || project.isCanva ? 'Canva Project' : 'Label as Canva'}
             </button>
+            {(isCanvaLabeled || project.isCanva) && (
+              <button
+                type="button"
+                onClick={() => onOpenCanvaLinks(project)}
+                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#f1e8fd] px-2.5 py-1 text-xs font-extrabold text-[#6a24c7] transition-colors hover:bg-[#e5d5fb]"
+                title="Attach or view Original & Backup Canva links (canva-links.txt)"
+              >
+                Canva Links
+              </button>
+            )}
             {project.designers.map((code) => (
               <DesignerBadge
                 key={code}

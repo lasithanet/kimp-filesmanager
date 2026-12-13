@@ -20,6 +20,7 @@ const IGNORED_FILES = new Set([
   'thumbs.db',
   'desktop.ini',
   '.localized',
+  'canva-links.txt',
 ]);
 
 const IGNORED_DIRS = new Set([

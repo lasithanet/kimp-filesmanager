@@ -82,13 +82,14 @@ export const FolderActionsBar: React.FC<FolderActionsBarProps> = ({
           type="button"
           aria-label="Copy folder path"
           onClick={handleCopyPath}
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-[10px] transition-colors ${
+          className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-xs font-bold transition-colors ${
             copied
               ? 'bg-[#1a9383] text-white'
               : 'bg-[#eef2f2] text-[#4c5f5c] hover:bg-[#e2eae9] hover:text-[#055949]'
           }`}
         >
-          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? 'Copied!' : 'Copy Folder Path'}
         </button>
       </Tooltip>
 

@@ -6,10 +6,9 @@ import {
   ScannedFile,
 } from '../shared/types';
 import { getFileDockCategory } from '../shared/parser';
-import { useFileSelection } from '../hooks/useFileSelection';
+import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { FileCard } from './FileCard';
 import { QuickDragOutDock } from './QuickDragOutDock';
-import { SelectionBar } from './SelectionBar';
 import { DesignerBadge } from './Tooltip';
 
 interface FileBrowserProps {
@@ -23,7 +22,11 @@ interface FileBrowserProps {
   onChangeViewMode: (mode: 'grouped' | 'flat') => void;
   onChangeLayout: (layout: 'grid' | 'list') => void;
   onOpenFile: (file: ScannedFile) => void;
-  onContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
+  onContextMenu: (
+    e: React.MouseEvent,
+    file: ScannedFile,
+    selection?: FileContextSelection
+  ) => void;
   onMoveToTrash?: (files: ScannedFile[]) => void;
 }
 
@@ -99,10 +102,12 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     return filteredVersions.flatMap((vg) => vg.revisions.flatMap((rg) => rg.files));
   }, [viewMode, filteredFlatFiles, filteredVersions]);
 
-  const selection = useFileSelection(orderedVisibleFiles, dateGroup.id);
+  const selection = useFileSelection(orderedVisibleFiles, dateGroup.id, onMoveToTrash);
+  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) =>
+    onContextMenu(e, file, selection.getContextSelection());
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClick={selection.handleBackgroundClick}>
       {/* Header + Quick Drag-Out Dock & View Mode / Layout Toggles */}
       <div className="space-y-3">
         <div className="min-w-0">
@@ -228,15 +233,6 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         </div>
       )}
 
-      {/* Explorer-style multi-file selection bar */}
-      <SelectionBar
-        selectedFiles={selection.selectedFiles}
-        totalCount={orderedVisibleFiles.length}
-        onSelectAll={selection.selectAll}
-        onClear={selection.clearSelection}
-        onMoveToTrash={onMoveToTrash}
-      />
-
       {/* Grouped by Version -> Revision (plus Standard / Unversioned and Base tags) */}
       {viewMode === 'grouped' ? (
         (() => {
@@ -303,7 +299,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                 layout="grid"
                                 designerMappings={designerMappings}
                                 onOpen={onOpenFile}
-                                onContextMenu={onContextMenu}
+                                onContextMenu={handleFileContextMenu}
                                 isSelected={selection.isSelected(file.id)}
                                 onSelectClick={selection.handleCardClick}
                                 getDragFiles={selection.getDragFiles}
@@ -319,7 +315,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                 layout="list"
                                 designerMappings={designerMappings}
                                 onOpen={onOpenFile}
-                                onContextMenu={onContextMenu}
+                                onContextMenu={handleFileContextMenu}
                                 isSelected={selection.isSelected(file.id)}
                                 onSelectClick={selection.handleCardClick}
                                 getDragFiles={selection.getDragFiles}
@@ -345,7 +341,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
               layout="grid"
               designerMappings={designerMappings}
               onOpen={onOpenFile}
-              onContextMenu={onContextMenu}
+              onContextMenu={handleFileContextMenu}
               isSelected={selection.isSelected(file.id)}
               onSelectClick={selection.handleCardClick}
               getDragFiles={selection.getDragFiles}
@@ -361,7 +357,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
               layout="list"
               designerMappings={designerMappings}
               onOpen={onOpenFile}
-              onContextMenu={onContextMenu}
+              onContextMenu={handleFileContextMenu}
               isSelected={selection.isSelected(file.id)}
               onSelectClick={selection.handleCardClick}
               getDragFiles={selection.getDragFiles}

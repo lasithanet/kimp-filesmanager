@@ -1,9 +1,8 @@
 import React from 'react';
 import { FolderOpen, LayoutGrid, List, SearchX } from 'lucide-react';
 import { ClientSummary, ProjectSummary, ScannedFile } from '../shared/types';
-import { useFileSelection } from '../hooks/useFileSelection';
+import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { FileCard } from './FileCard';
-import { SelectionBar } from './SelectionBar';
 import { DesignerBadge } from './Tooltip';
 import { FormatChip } from './FormatTile';
 
@@ -17,7 +16,11 @@ interface SearchResultsViewProps {
   onSelectClient: (client: ClientSummary) => void;
   onSelectProject: (clientName: string, project: ProjectSummary) => void;
   onOpenFile: (file: ScannedFile) => void;
-  onFileContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
+  onFileContextMenu: (
+    e: React.MouseEvent,
+    file: ScannedFile,
+    selection?: FileContextSelection
+  ) => void;
   onOpenNamingAssistant: (file: ScannedFile) => void;
   onMoveToTrash?: (files: ScannedFile[]) => void;
 }
@@ -36,7 +39,9 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   onOpenNamingAssistant,
   onMoveToTrash,
 }) => {
-  const selection = useFileSelection(files);
+  const selection = useFileSelection(files, undefined, onMoveToTrash);
+  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) =>
+    onFileContextMenu(e, file, selection.getContextSelection());
   const isEmpty = clients.length === 0 && projects.length === 0 && files.length === 0;
 
   if (isEmpty) {
@@ -54,7 +59,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" onClick={selection.handleBackgroundClick}>
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-extrabold text-[#0d211e]">Filtered Results</h1>
@@ -181,13 +186,6 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Matching Files ({files.length})
           </h2>
-          <SelectionBar
-            selectedFiles={selection.selectedFiles}
-            totalCount={files.length}
-            onSelectAll={selection.selectAll}
-            onClear={selection.clearSelection}
-            onMoveToTrash={onMoveToTrash}
-          />
           {layout === 'grid' ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {files.map((file) => (
@@ -197,7 +195,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   layout="grid"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   onOpenNamingAssistant={onOpenNamingAssistant}
                   showHierarchySubtitle
                   isSelected={selection.isSelected(file.id)}
@@ -215,7 +213,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   layout="list"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   onOpenNamingAssistant={onOpenNamingAssistant}
                   showHierarchySubtitle
                   isSelected={selection.isSelected(file.id)}

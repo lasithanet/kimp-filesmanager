@@ -4,7 +4,9 @@ import {
   Search,
   X,
   RefreshCw,
+  FileArchive,
   FileCode2,
+  Upload,
   User,
 } from 'lucide-react';
 import { FilterState, ScanProgressPayload, WorkspaceHierarchy } from '../shared/types';
@@ -25,6 +27,8 @@ interface TopBarProps {
   isScanning: boolean;
   onChangeFilters: (next: FilterState) => void;
   onRefresh: () => void;
+  onImportZip: () => void;
+  onUploadFiles: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -35,6 +39,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   isScanning,
   onChangeFilters,
   onRefresh,
+  onImportZip,
+  onUploadFiles,
 }) => {
   const filtersActive = hasActiveFilters(filters);
   const [scanProgress, setScanProgress] = useState<ScanProgressPayload | null>(null);
@@ -118,6 +124,26 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'Scanning workspace…'}
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={onUploadFiles}
+            title="Upload files anywhere into a project"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#1a9383] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#167e70]"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Upload Files
+          </button>
+
+          <button
+            type="button"
+            onClick={onImportZip}
+            title="Import & analyze a ZIP archive"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#055949] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#076e5a]"
+          >
+            <FileArchive className="h-3.5 w-3.5" />
+            Import ZIP
+          </button>
 
           <button
             type="button"

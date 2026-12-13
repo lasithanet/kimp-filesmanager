@@ -3,10 +3,13 @@ import type {
   AppSettings,
   AppUpdateStatus,
   CreateProjectRequest,
+  ExtractZipRequest,
   KimpApi,
   OrganizeResult,
   RenameFileItemRequest,
+  SaveCanvaLinksRequest,
   ScanProgressPayload,
+  UploadFilesRequest,
 } from '../src/shared/types';
 
 const api: KimpApi = {
@@ -70,6 +73,18 @@ const api: KimpApi = {
     ipcRenderer.invoke('fs:undoOrganize', operation),
   moveFilesToTrash: (filePaths: string[]) =>
     ipcRenderer.invoke('fs:moveToTrash', filePaths),
+
+  selectZipFile: () => ipcRenderer.invoke('zip:selectFile'),
+  analyzeZipFile: (zipPath: string, existingClients: string[]) =>
+    ipcRenderer.invoke('zip:analyze', zipPath, existingClients),
+  extractZipToProject: (request: ExtractZipRequest) =>
+    ipcRenderer.invoke('zip:extractToProject', request),
+  selectFilesToUpload: () => ipcRenderer.invoke('files:selectToUpload'),
+  uploadFilesToProject: (request: UploadFilesRequest) =>
+    ipcRenderer.invoke('files:uploadToProject', request),
+  getCanvaLinks: (projectDir: string) => ipcRenderer.invoke('canva:getLinks', projectDir),
+  saveCanvaLinks: (request: SaveCanvaLinksRequest) =>
+    ipcRenderer.invoke('canva:saveLinks', request),
 
   getPathForFile: (file: File) => {
     try {

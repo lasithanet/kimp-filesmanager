@@ -58,7 +58,7 @@ const MONTH_INDEX_MAP: Record<string, number> = {
 const SUPPORTED_EXT_SET = new Set<string>(SUPPORTED_EXTENSIONS);
 const IMAGE_PREVIEW_EXT_SET = new Set<string>(IMAGE_PREVIEW_EXTENSIONS);
 
-const EXT_REGEX = /\.(ai|psd|jpg|jpeg|png|prproj|aep|pdf|webp|gif|fig|zip|svg|eps|indd|doc|docx|xls|xlsx|ppt|pptx|pps|ppsx|rtf)$/i;
+const EXT_REGEX = /\.(ai|psd|jpg|jpeg|png|prproj|aep|pdf|webp|gif|fig|zip|svg|eps|indd|doc|docx|xls|xlsx|ppt|pptx|pps|ppsx|rtf|mp4)$/i;
 const MOCKUP_PREVIEW_REGEX = /[-_\s]+(?:mockups?|previews?)(?:[-_\s]*\d+)?$/i;
 const REV_REGEX = /[-_]R(\d+)(?:[-_]\d+)?$/i;
 const VER_REGEX = /[-_]V(\d+)(?:[-_]\d+)?$/i;

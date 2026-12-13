@@ -26,16 +26,23 @@ import {
   createTemplateFolders,
   duplicateAndBumpFile,
   organizeDirectoryByFileType,
+  readCanvaLinks,
   renameFilesWithAssistant,
   resolveProjectHierarchyPath,
+  saveCanvaLinks,
   undoOrganizeOperation,
+  uploadFilesToProject,
 } from './fileOps';
+import { analyzeZipArchive, extractZipArchiveToProject } from './zipOps';
 import type {
   AppSettings,
   AppUpdateStatus,
   CreateProjectRequest,
+  ExtractZipRequest,
   OrganizeResult,
   RenameFileItemRequest,
+  SaveCanvaLinksRequest,
+  UploadFilesRequest,
   UserCreatedProjectRecord,
   WorkspaceScanResult,
 } from '../src/shared/types';
@@ -493,6 +500,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+
   ipcMain.handle(
     'fs:createTemplateFolders',
     async (_event, parentDir: string, folderNames: string[]) => {
@@ -565,6 +573,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+
   ipcMain.handle('fs:organizeByFileType', async (_event, directory: string) => {
     const resolved = path.resolve(directory);
     if (activeRootDir) assertWithinRoot(resolved, activeRootDir);
@@ -573,12 +582,14 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+
   ipcMain.handle('fs:undoOrganize', async (_event, operation: OrganizeResult) => {
     if (activeRootDir) assertWithinRoot(path.resolve(operation.directory), activeRootDir);
     const res = await undoOrganizeOperation(operation);
     invalidateScanCache(activeRootDir);
     return res;
   });
+
 
   ipcMain.handle('fs:moveToTrash', async (_event, filePaths: string[]) => {
     const trashedPaths: string[] = [];
@@ -675,10 +686,104 @@ function registerIpcHandlers(): void {
     return currentUpdateStatus;
   });
 
-  ipcMain.handle('app:installUpdate', () => {
+  ipcMain.handle('app:installUpdate', async () => {
     if (app.isPackaged && currentUpdateStatus.state === 'downloaded') {
-      autoUpdater.quitAndInstall(true, true);
+      isQuittingForUpdate = true;
+      try {
+        await workspaceWatcher.stop();
+      } catch {
+        // Proceed with silent install even if watcher already stopped
+      }
+      setImmediate(() => {
+        // isSilent = true (no setup wizard), isForceRunAfter = true (relaunch automatically)
+        autoUpdater.quitAndInstall(true, true);
+      });
     }
+  });
+
+  ipcMain.handle('zip:selectFile', async () => {
+    const win = mainWindow ?? BrowserWindow.getFocusedWindow();
+    const options: Electron.OpenDialogOptions = {
+      title: 'Select ZIP Archive to Import',
+      properties: ['openFile'],
+      filters: [{ name: 'ZIP Archives', extensions: ['zip'] }],
+    };
+    const res = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+
+  ipcMain.handle('zip:analyze', async (_event, zipPath: string, existingClients: string[] = []) => {
+    return analyzeZipArchive(zipPath, existingClients);
+  });
+
+  ipcMain.handle('zip:extractToProject', async (_event, request: ExtractZipRequest) => {
+    if (activeRootDir) {
+      assertWithinRoot(request.rootDir, activeRootDir);
+    }
+    const res = await extractZipArchiveToProject(request);
+    if (res.createdPaths.length > 0) {
+      await addUserCreatedFolders(res.createdPaths);
+    }
+    await addUserCreatedProject({
+      clientName: res.clientName,
+      projectName: res.projectName,
+      folderPath: res.projectPath,
+      dateStr: res.dateStr,
+      createdAt: Date.now(),
+    });
+    invalidateScanCache(activeRootDir);
+    return res;
+  });
+
+
+  ipcMain.handle('files:selectToUpload', async () => {
+    const win = mainWindow ?? BrowserWindow.getFocusedWindow();
+    const options: Electron.OpenDialogOptions = {
+      title: 'Select Files to Upload',
+      properties: ['openFile', 'multiSelections'],
+    };
+    const res = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (res.canceled) return [];
+    return res.filePaths;
+  });
+
+  ipcMain.handle('files:uploadToProject', async (_event, request: UploadFilesRequest) => {
+    if (activeRootDir) {
+      assertWithinRoot(request.rootDir, activeRootDir);
+    }
+    const res = await uploadFilesToProject(request);
+    if (res.createdPaths.length > 0) {
+      await addUserCreatedFolders(res.createdPaths);
+    }
+    await addUserCreatedProject({
+      clientName: res.clientName,
+      projectName: res.projectName,
+      folderPath: res.projectPath,
+      dateStr: res.dateStr,
+      createdAt: Date.now(),
+    });
+    invalidateScanCache(activeRootDir);
+    return res;
+  });
+
+
+  ipcMain.handle('canva:getLinks', async (_event, projectDir: string) => {
+    if (activeRootDir) {
+      assertWithinRoot(projectDir, activeRootDir);
+    }
+    return readCanvaLinks(projectDir);
+  });
+
+  ipcMain.handle('canva:saveLinks', async (_event, request: SaveCanvaLinksRequest) => {
+    if (activeRootDir) {
+      assertWithinRoot(request.projectDir, activeRootDir);
+    }
+    return saveCanvaLinks(request);
   });
 
   ipcMain.on(
@@ -802,6 +907,7 @@ let currentUpdateStatus: AppUpdateStatus = {
   currentVersion: app.getVersion(),
 };
 let pendingUpdateVersion = '';
+let isQuittingForUpdate = false;
 
 function isNoPublishedReleasesError(message: string): boolean {
   const lower = message.toLowerCase();
@@ -822,6 +928,7 @@ function initAutoUpdater(): void {
   const currentVersion = app.getVersion();
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoRunAppAfterInstall = true;
 
   autoUpdater.on('checking-for-update', () => {
     broadcastUpdateStatus({ state: 'checking', currentVersion });
@@ -859,29 +966,9 @@ function initAutoUpdater(): void {
     });
   });
 
-  autoUpdater.on('update-downloaded', async (info) => {
+  autoUpdater.on('update-downloaded', (info) => {
     pendingUpdateVersion = info.version;
     broadcastUpdateStatus({ state: 'downloaded', currentVersion, version: info.version });
-
-    const dialogOpts: Electron.MessageBoxOptions = {
-      type: 'info',
-      title: 'Update Ready',
-      message: `Kimp File Manager v${info.version} is ready to install.`,
-      detail:
-        'Restart the application now to apply the update, or choose Later to install it automatically when you quit.',
-      buttons: ['Restart & Update', 'Later'],
-      defaultId: 0,
-      cancelId: 1,
-    };
-
-    const result =
-      mainWindow && !mainWindow.isDestroyed()
-        ? await dialog.showMessageBox(mainWindow, dialogOpts)
-        : await dialog.showMessageBox(dialogOpts);
-
-    if (result.response === 0) {
-      autoUpdater.quitAndInstall(true, true);
-    }
   });
 
   const check = () => {
@@ -915,7 +1002,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   await workspaceWatcher.stop();
-  if (process.platform !== 'darwin') {
+  if (!isQuittingForUpdate && process.platform !== 'darwin') {
     app.quit();
   }
 });

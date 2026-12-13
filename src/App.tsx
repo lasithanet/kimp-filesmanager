@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileArchive, Upload } from 'lucide-react';
 import {
   AppSettings,
   ClientSummary,
   CreateProjectRequest,
   DateGroupSummary,
+  ExtractZipRequest,
   FilterState,
   OrganizeResult,
   ProjectSummary,
   RenameFileItemRequest,
   ScannedFile,
   ScannedFolder,
+  UploadFilesRequest,
   WorkspaceScanResult,
 } from './shared/types';
+import { analyzeDroppedFilesBatch, AnalyzedUploadBatch } from './utils/uploadAnalyzer';
+import { isOutboundNativeDragActive } from './utils/nativeDrag';
 import {
   buildWorkspaceHierarchy,
   hasActiveFilters,
@@ -29,15 +34,19 @@ import { FolderView } from './components/FolderView';
 import { UncategorizedView } from './components/UncategorizedView';
 import { SearchResultsView } from './components/SearchResultsView';
 import { ContextMenu, ContextMenuState } from './components/ContextMenu';
+import { FileContextSelection } from './hooks/useFileSelection';
 import { NewFolderModal } from './components/NewFolderModal';
 import { CreateProjectModal } from './components/CreateProjectModal';
-import { TrashConfirmModal } from './components/TrashConfirmModal';
+import { ImportZipModal } from './components/ImportZipModal';
+import { GlobalFileUploadModal } from './components/GlobalFileUploadModal';
+import { CanvaLinksModal } from './components/CanvaLinksModal';
 import {
   NamingAssistantModal,
   NamingAssistantPayload,
 } from './components/NamingAssistantModal';
 import { SettingsView } from './components/SettingsView';
 import { ToastContainer, ToastItem } from './components/ToastContainer';
+import { UpdateBanner } from './components/UpdateBanner';
 import { TitleBar } from './components/TitleBar';
 
 type NavRoute =
@@ -80,6 +89,23 @@ function normalizePathKey(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 }
 
+function getRouteKey(route: NavRoute): string {
+  switch (route.kind) {
+    case 'client':
+      return `client:${route.clientId}`;
+    case 'project':
+      return `project:${route.projectId}`;
+    case 'date':
+      return `date:${route.projectId}:${route.dateStr}`;
+    case 'folder':
+      return `folder:${route.folderPath}`;
+    case 'uncategorized':
+      return `uncat:${route.scope}:${route.clientId ?? ''}:${route.projectId ?? ''}`;
+    default:
+      return route.kind;
+  }
+}
+
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [scanResult, setScanResult] = useState<WorkspaceScanResult | null>(null);
@@ -106,8 +132,16 @@ export const App: React.FC = () => {
     open: boolean;
     lockedClientName: string | null;
   }>({ open: false, lockedClientName: null });
-  const [trashConfirmFiles, setTrashConfirmFiles] = useState<ScannedFile[] | null>(null);
   const [namingPayload, setNamingPayload] = useState<NamingAssistantPayload | null>(null);
+  const [pendingTrashPaths, setPendingTrashPaths] = useState<Set<string>>(() => new Set());
+  const [importZipPath, setImportZipPath] = useState<string | null>(null);
+  const [uploadBatch, setUploadBatch] = useState<AnalyzedUploadBatch | null>(null);
+  const [canvaLinksProject, setCanvaLinksProject] = useState<{
+    folderPath: string;
+    name: string;
+  } | null>(null);
+  const [isZipDragOver, setIsZipDragOver] = useState(false);
+  const [dragHasOnlyZip, setDragHasOnlyZip] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   // Coalesce concurrent scans triggered by rapid filesystem events
@@ -256,11 +290,26 @@ export const App: React.FC = () => {
     });
   }, [performScan]);
 
-  // Derived hierarchy
-  const hierarchy = useMemo(
-    () => (scanResult ? buildWorkspaceHierarchy(scanResult) : null),
-    [scanResult]
-  );
+  // Derived hierarchy (hides files queued for 5s undo-able deletion immediately)
+  const hierarchy = useMemo(() => {
+    if (!scanResult) return null;
+    if (pendingTrashPaths.size === 0) return buildWorkspaceHierarchy(scanResult);
+    return buildWorkspaceHierarchy({
+      ...scanResult,
+      files: scanResult.files.filter((f) => !pendingTrashPaths.has(f.fullPath)),
+      unmatchedFiles: scanResult.unmatchedFiles?.filter(
+        (f) => !pendingTrashPaths.has(f.fullPath)
+      ),
+    });
+  }, [scanResult, pendingTrashPaths]);
+
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const routeKey = getRouteKey(route);
+
+  // Return to top whenever the user navigates to a different page
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [routeKey]);
 
   const activeTemplate = useMemo(() => {
     return (
@@ -505,24 +554,38 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCopyFormattedName = async (file: ScannedFile) => {
-    const lastDot = file.name.lastIndexOf('.');
-    const nameWithoutExt = lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
-    await window.kimp.copyToClipboard(nameWithoutExt);
+  const handleCopyFormattedNames = async (files: ScannedFile[]) => {
+    const names = files.map((file) => {
+      const lastDot = file.name.lastIndexOf('.');
+      return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
+    });
+    const text = names.join('\n');
+    await window.kimp.copyToClipboard(text);
     pushToast({
       tone: 'success',
-      title: 'Copied filename to clipboard',
-      detail: nameWithoutExt,
+      title:
+        names.length === 1
+          ? 'Copied filename to clipboard'
+          : `Copied ${names.length} filenames to clipboard`,
+      detail: names.length === 1 ? names[0] : undefined,
+    });
+  };
+
+  const handleCopyPaths = async (paths: string[]) => {
+    const text = paths.join('\n');
+    await window.kimp.copyToClipboard(text);
+    pushToast({
+      tone: 'info',
+      title:
+        paths.length === 1
+          ? 'Copied path to clipboard'
+          : `Copied ${paths.length} paths to clipboard`,
+      detail: paths.length === 1 ? paths[0] : undefined,
     });
   };
 
   const handleCopyPath = async (targetPath: string) => {
-    await window.kimp.copyToClipboard(targetPath);
-    pushToast({
-      tone: 'info',
-      title: 'Copied path to clipboard',
-      detail: targetPath,
-    });
+    await handleCopyPaths([targetPath]);
   };
 
   const handleCreateFolder = async (parentDir: string, folderName: string) => {
@@ -694,47 +757,89 @@ export const App: React.FC = () => {
     setRoute({ kind: 'project', clientId: cId, projectId: pId });
   };
 
-  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) => {
+  const handleFileContextMenu = (
+    e: React.MouseEvent,
+    file: ScannedFile,
+    selection?: FileContextSelection
+  ) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, file });
+    setContextMenu({ x: e.clientX, y: e.clientY, file, selection });
   };
 
-  const handleConfirmMoveToTrash = async (files: ScannedFile[]) => {
-    const paths = files.map((f) => f.fullPath).filter(Boolean);
-    if (paths.length === 0) return;
-    try {
-      const res = await window.kimp.moveFilesToTrash(paths);
-      if (activeRootRef.current) {
-        await performScan(activeRootRef.current, true);
-      }
+  const handleQueueMoveToTrash = useCallback(
+    (files: ScannedFile[]) => {
+      const paths = files.map((f) => f.fullPath).filter(Boolean);
+      if (paths.length === 0) return;
 
-      if (res.trashedPaths.length > 0) {
-        pushToast({
-          tone: 'success',
-          title: `Moved ${res.trashedPaths.length} ${
-            res.trashedPaths.length === 1 ? 'file' : 'files'
-          } to Recycle Bin`,
-          detail:
-            res.trashedPaths.length === 1 ? files[0]?.name : undefined,
-        });
-      }
-      if (res.failed.length > 0) {
-        pushToast({
-          tone: 'error',
-          title: `Failed to move ${res.failed.length} ${
-            res.failed.length === 1 ? 'file' : 'files'
-          } to Recycle Bin`,
-          detail: res.failed[0].error,
-        });
-      }
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Move to Recycle Bin failed',
-        detail: err instanceof Error ? err.message : String(err),
+      const toastId = `trash-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const countLabel = `${paths.length} ${paths.length === 1 ? 'file' : 'files'}`;
+
+      // Immediately hide from UI list while undo window is active
+      setPendingTrashPaths((prev) => {
+        const next = new Set(prev);
+        for (const p of paths) next.add(p);
+        return next;
       });
-    }
-  };
+
+      const clearPending = () => {
+        setPendingTrashPaths((prev) => {
+          const next = new Set(prev);
+          for (const p of paths) next.delete(p);
+          return next;
+        });
+      };
+
+      const timer = window.setTimeout(async () => {
+        try {
+          const res = await window.kimp.moveFilesToTrash(paths);
+          if (activeRootRef.current) {
+            await performScan(activeRootRef.current, true);
+          }
+          clearPending();
+          if (res.failed.length > 0) {
+            pushToast({
+              tone: 'error',
+              title: `Failed to move ${res.failed.length} ${
+                res.failed.length === 1 ? 'file' : 'files'
+              } to Recycle Bin`,
+              detail: res.failed[0].error,
+            });
+          }
+        } catch (err) {
+          clearPending();
+          pushToast({
+            tone: 'error',
+            title: 'Move to Recycle Bin failed',
+            detail: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }, 5000);
+
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        {
+          id: toastId,
+          tone: 'info',
+          title: `Moving ${countLabel} to Recycle Bin in 5s`,
+          detail: paths.length === 1 ? files[0].name : undefined,
+          onUndo: () => {
+            window.clearTimeout(timer);
+            clearPending();
+            dismissToast(toastId);
+            pushToast({
+              tone: 'success',
+              title: `Restored ${countLabel}`,
+            });
+          },
+        },
+      ]);
+
+      window.setTimeout(() => {
+        dismissToast(toastId);
+      }, 5000);
+    },
+    [performScan, pushToast, dismissToast]
+  );
 
   const canvaProjectIdSet = useMemo(
     () => new Set(settings.canvaProjectIds ?? []),
@@ -763,6 +868,282 @@ export const App: React.FC = () => {
     },
     [settings.canvaProjectIds, pushToast]
   );
+
+  const handleSelectZipFile = useCallback(async () => {
+    if (typeof window.kimp === 'undefined') return;
+    const selected = await window.kimp.selectZipFile();
+    if (selected) {
+      setImportZipPath(selected);
+    }
+  }, []);
+
+  const handleImportZip = useCallback(
+    async (
+      request: ExtractZipRequest & { originalCanvaLink?: string; backupCanvaLink?: string }
+    ) => {
+      const { originalCanvaLink, backupCanvaLink, ...extractReq } = request;
+      const res = await window.kimp.extractZipToProject(extractReq);
+
+      if (originalCanvaLink || backupCanvaLink) {
+        try {
+          await window.kimp.saveCanvaLinks({
+            projectDir: res.projectPath,
+            originalLink: originalCanvaLink ?? '',
+            backupLink: backupCanvaLink ?? '',
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      if (res.isCanva) {
+        const current = settings.canvaProjectIds ?? [];
+        if (!current.includes(res.projectId)) {
+          const next = [...current, res.projectId];
+          setSettings((prev) => ({ ...prev, canvaProjectIds: next }));
+          try {
+            const updated = await window.kimp.updateSettings({ canvaProjectIds: next });
+            setSettings(updated);
+          } catch {
+            // Non-fatal
+          }
+        }
+      }
+
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, false, true);
+      }
+
+      setFilters({ search: '', designer: '', fileType: '', date: '' });
+      setRoute({
+        kind: 'date',
+        clientId: res.clientName.toLowerCase(),
+        projectId: res.projectId,
+        dateStr: res.dateStr,
+      });
+
+      pushToast({
+        tone: 'success',
+        title: `Imported ${res.extractedCount} ${res.extractedCount === 1 ? 'file' : 'files'} into ${res.projectName}`,
+        detail: `${res.clientName} • ${res.isCanva ? 'Canva Project' : 'General Project'}`,
+      });
+    },
+    [settings.canvaProjectIds, performScan, pushToast]
+  );
+
+  const allWorkspaceFiles = useMemo(
+    () => [...(scanResult?.files ?? []), ...(scanResult?.unmatchedFiles ?? [])],
+    [scanResult]
+  );
+
+  const handleProcessIncomingPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0 || !hierarchy) return;
+
+      // Single ZIP file -> dedicated ZIP analyzer & extractor modal
+      if (paths.length === 1 && paths[0].toLowerCase().endsWith('.zip')) {
+        setImportZipPath(paths[0]);
+        return;
+      }
+
+      const batch = analyzeDroppedFilesBatch(paths, hierarchy, allWorkspaceFiles);
+
+      // Valid naming + all target project folders exist + no duplicates anywhere -> upload silently without dialog
+      if (batch.canSilentAutoUpload && batch.autoUploadGroups.length > 0) {
+        try {
+          let totalUploaded = 0;
+          let lastResult: {
+            clientName: string;
+            projectName: string;
+            projectId: string;
+            dateStr: string;
+            isCanva: boolean;
+          } | null = null;
+
+          for (const group of batch.autoUploadGroups) {
+            const res = await window.kimp.uploadFilesToProject({
+              sourcePaths: group.sourcePaths,
+              rootDir: hierarchy.rootDir,
+              clientName: group.client.name,
+              projectName: group.project.name,
+              isCanva: group.isCanva,
+              conflictAction: 'keep_both',
+              targetProjectDir: group.project.folderPath,
+            });
+            totalUploaded += res.uploadedCount;
+            lastResult = res;
+
+            if (res.isCanva) {
+              const current = settings.canvaProjectIds ?? [];
+              if (!current.includes(res.projectId)) {
+                const next = [...current, res.projectId];
+                setSettings((prev) => ({ ...prev, canvaProjectIds: next }));
+                void window.kimp.updateSettings({ canvaProjectIds: next }).catch(() => {});
+              }
+            }
+          }
+
+          if (activeRootRef.current) {
+            await performScan(activeRootRef.current, false, true);
+          }
+
+          if (lastResult) {
+            setFilters({ search: '', designer: '', fileType: '', date: '' });
+            setRoute({
+              kind: 'date',
+              clientId: lastResult.clientName.toLowerCase(),
+              projectId: lastResult.projectId,
+              dateStr: lastResult.dateStr,
+            });
+          }
+
+          pushToast({
+            tone: 'success',
+            title: `Uploaded ${totalUploaded} ${totalUploaded === 1 ? 'file' : 'files'} automatically`,
+            detail:
+              batch.autoUploadGroups.length === 1 && lastResult
+                ? `${lastResult.clientName} • ${lastResult.projectName}`
+                : `Added to ${batch.autoUploadGroups.length} matching projects`,
+          });
+        } catch (err) {
+          pushToast({
+            tone: 'error',
+            title: 'Auto-upload failed',
+            detail: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return;
+      }
+
+      // Otherwise open confirmation / assignment modal
+      setUploadBatch(batch);
+    },
+    [hierarchy, allWorkspaceFiles, settings.canvaProjectIds, performScan, pushToast]
+  );
+
+  const handleSelectFilesToUpload = useCallback(async () => {
+    if (typeof window.kimp === 'undefined') return;
+    const selected = await window.kimp.selectFilesToUpload();
+    if (selected.length > 0) {
+      await handleProcessIncomingPaths(selected);
+    }
+  }, [handleProcessIncomingPaths]);
+
+  const handleConfirmGlobalUpload = useCallback(
+    async (request: UploadFilesRequest) => {
+      const res = await window.kimp.uploadFilesToProject(request);
+
+      if (res.isCanva) {
+        const current = settings.canvaProjectIds ?? [];
+        if (!current.includes(res.projectId)) {
+          const next = [...current, res.projectId];
+          setSettings((prev) => ({ ...prev, canvaProjectIds: next }));
+          try {
+            const updated = await window.kimp.updateSettings({ canvaProjectIds: next });
+            setSettings(updated);
+          } catch {
+            // Non-fatal
+          }
+        }
+      }
+
+      if (activeRootRef.current) {
+        await performScan(activeRootRef.current, false, true);
+      }
+
+      setFilters({ search: '', designer: '', fileType: '', date: '' });
+      setRoute({
+        kind: 'date',
+        clientId: res.clientName.toLowerCase(),
+        projectId: res.projectId,
+        dateStr: res.dateStr,
+      });
+
+      pushToast({
+        tone: 'success',
+        title: `Uploaded ${res.uploadedCount} ${res.uploadedCount === 1 ? 'file' : 'files'} into ${res.projectName}`,
+        detail: `${res.clientName}${request.subfolderName ? ` / ${request.subfolderName}` : ''}`,
+      });
+    },
+    [settings.canvaProjectIds, performScan, pushToast]
+  );
+
+  // Global drag-and-drop listener so user can drop any file(s) or .zip anywhere in the app at any time
+  useEffect(() => {
+    if (!scanResult) return;
+    let dragCounter = 0;
+
+    const hasExternalFiles = (dt: DataTransfer | null): boolean => {
+      if (!dt || isOutboundNativeDragActive()) return false;
+      if (dt.files && dt.files.length > 0) return true;
+      if (dt.types && Array.from(dt.types).includes('Files')) return true;
+      return Boolean(dt.items && Array.from(dt.items).some((item) => item.kind === 'file'));
+    };
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasExternalFiles(e.dataTransfer)) return;
+      dragCounter++;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      setDragHasOnlyZip(
+        files.length > 0 && files.every((f) => f.name.toLowerCase().endsWith('.zip'))
+      );
+      setIsZipDragOver(true);
+    };
+
+    const onDragOver = (e: DragEvent) => {
+      if (!hasExternalFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+
+    const onDragLeave = () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) {
+        setIsZipDragOver(false);
+        setDragHasOnlyZip(false);
+      }
+    };
+
+    const onDrop = (e: DragEvent) => {
+      dragCounter = 0;
+      setIsZipDragOver(false);
+      setDragHasOnlyZip(false);
+      if (isOutboundNativeDragActive()) return;
+
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const paths = files
+        .map((f) => window.kimp?.getPathForFile(f) ?? '')
+        .filter((p) => p.length > 0);
+
+      if (paths.length > 0) {
+        void handleProcessIncomingPaths(paths);
+      } else {
+        pushToast({
+          tone: 'error',
+          title: 'Could not read dropped file path',
+          detail: 'Please try using the Upload Files or Import ZIP button in the top bar.',
+        });
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop, true);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop, true);
+    };
+  }, [scanResult, handleProcessIncomingPaths, pushToast]);
 
   // Loading state
   if (isBooting) {
@@ -853,10 +1234,13 @@ export const App: React.FC = () => {
               void performScan(activeRootRef.current, false, true);
             }
           }}
+          onImportZip={() => void handleSelectZipFile()}
+          onUploadFiles={() => void handleSelectFilesToUpload()}
         />
 
         {/* Scrollable Content Canvas */}
-        <main className="flex-1 overflow-y-auto px-7 pb-8 pt-2">
+        <main ref={mainScrollRef} className="flex-1 overflow-y-auto px-7 pb-8 pt-2">
+          <div key={filtersAreActive && searchResults ? 'search' : routeKey} className="page-transition">
           {route.kind === 'settings' ? (
             <SettingsView
               settings={settings}
@@ -893,7 +1277,7 @@ export const App: React.FC = () => {
                   isExternalDrop: false,
                 })
               }
-              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
+              onMoveToTrash={(files) => handleQueueMoveToTrash(files)}
             />
           ) : route.kind === 'home' ? (
             <HomeDashboard
@@ -1032,6 +1416,9 @@ export const App: React.FC = () => {
               onOrganizeByFileType={handleOrganizeByFileType}
               isCanvaLabeled={canvaProjectIdSet.has(activeProject.id)}
               onToggleCanvaProject={handleToggleCanvaProject}
+              onOpenCanvaLinks={(proj) =>
+                setCanvaLinksProject({ folderPath: proj.folderPath, name: proj.name })
+              }
             />
           ) : route.kind === 'date' && activeProject && activeDateGroup ? (
             <FileBrowser
@@ -1046,7 +1433,7 @@ export const App: React.FC = () => {
               onChangeLayout={setLayout}
               onOpenFile={handleOpenFile}
               onContextMenu={handleFileContextMenu}
-              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
+              onMoveToTrash={(files) => handleQueueMoveToTrash(files)}
             />
           ) : route.kind === 'folder' && activeFolder ? (
             <FolderView
@@ -1090,7 +1477,7 @@ export const App: React.FC = () => {
               onNewFolder={(dir) => setNewFolderDir(dir)}
               onCreateTemplateFolders={handleCreateTemplateFolders}
               onOrganizeByFileType={handleOrganizeByFileType}
-              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
+              onMoveToTrash={(files) => handleQueueMoveToTrash(files)}
             />
           ) : route.kind === 'uncategorized' ? (
             <UncategorizedView
@@ -1135,9 +1522,10 @@ export const App: React.FC = () => {
                   setRoute({ kind: 'clients' });
                 }
               }}
-              onMoveToTrash={(files) => setTrashConfirmFiles(files)}
+              onMoveToTrash={(files) => handleQueueMoveToTrash(files)}
             />
           ) : null}
+          </div>
         </main>
         </div>
       </div>
@@ -1148,8 +1536,8 @@ export const App: React.FC = () => {
         onClose={() => setContextMenu(null)}
         onOpenFile={handleOpenFile}
         onRevealInExplorer={handleRevealInExplorer}
-        onCopyFormattedName={handleCopyFormattedName}
-        onCopyFilePath={(file) => void handleCopyPath(file.fullPath)}
+        onCopyFormattedName={handleCopyFormattedNames}
+        onCopyFilePath={(files) => void handleCopyPaths(files.map((f) => f.fullPath))}
         onOpenNamingAssistant={(file) =>
           setNamingPayload({
             sourcePaths: [file.fullPath],
@@ -1159,13 +1547,7 @@ export const App: React.FC = () => {
             isExternalDrop: false,
           })
         }
-        onMoveToTrash={(file) => setTrashConfirmFiles([file])}
-      />
-
-      <TrashConfirmModal
-        files={trashConfirmFiles}
-        onClose={() => setTrashConfirmFiles(null)}
-        onConfirm={handleConfirmMoveToTrash}
+        onMoveToTrash={(files) => handleQueueMoveToTrash(files)}
       />
 
       <NewFolderModal
@@ -1184,6 +1566,66 @@ export const App: React.FC = () => {
         onCreate={handleCreateProject}
       />
 
+      <ImportZipModal
+        open={Boolean(importZipPath)}
+        zipPath={importZipPath}
+        rootDir={hierarchy.rootDir}
+        existingClients={hierarchy.clients.map((c) => c.name)}
+        workspaceFiles={allWorkspaceFiles}
+        onClose={() => setImportZipPath(null)}
+        onImport={handleImportZip}
+      />
+
+      <GlobalFileUploadModal
+        open={Boolean(uploadBatch)}
+        batch={uploadBatch}
+        hierarchy={hierarchy}
+        activeTemplate={activeTemplate}
+        defaultClientName={activeClient?.name}
+        defaultProjectName={activeProject?.name}
+        defaultSubfolder={activeFolder?.name}
+        onClose={() => setUploadBatch(null)}
+        onUpload={handleConfirmGlobalUpload}
+      />
+
+      <CanvaLinksModal
+        open={Boolean(canvaLinksProject)}
+        projectDir={canvaLinksProject?.folderPath ?? null}
+        projectName={canvaLinksProject?.name ?? ''}
+        onClose={() => setCanvaLinksProject(null)}
+        onSaved={() => {
+          pushToast({
+            tone: 'success',
+            title: 'Saved Canva links',
+            detail: 'Created/updated canva-links.txt in project folder',
+          });
+        }}
+      />
+
+      {isZipDragOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#055949]/20 backdrop-blur-[2px]">
+          <div className="flex flex-col items-center gap-3 rounded-[20px] border-2 border-dashed border-[#1a9383] bg-white/95 px-10 py-8 text-center shadow-2xl">
+            <div className="flex h-14 w-14 items-center justify-center rounded-[16px] bg-[#e2f2ef] text-[#055949]">
+              {dragHasOnlyZip ? (
+                <FileArchive className="h-7 w-7" />
+              ) : (
+                <Upload className="h-7 w-7" />
+              )}
+            </div>
+            <div>
+              <p className="text-base font-extrabold text-[#055949]">
+                {dragHasOnlyZip ? 'Drop ZIP archive to import' : 'Drop files anywhere to upload'}
+              </p>
+              <p className="mt-1 text-xs font-medium text-[#5c726f]">
+                {dragHasOnlyZip
+                  ? 'Files will be analyzed for client, project, and Canva detection'
+                  : 'Matching filenames auto-upload directly; others let you assign client, project & subfolder'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <NamingAssistantModal
         payload={namingPayload}
         hierarchy={hierarchy}
@@ -1197,6 +1639,8 @@ export const App: React.FC = () => {
         onDismiss={dismissToast}
         onUndoOrganize={handleUndoOrganize}
       />
+
+      <UpdateBanner />
       </div>
     </div>
   );

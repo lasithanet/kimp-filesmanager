@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
+  CanvaLinksRecord,
   CreateFolderResult,
   CreateProjectPreviewResult,
   CreateProjectRequest,
@@ -13,7 +14,10 @@ import {
   RenameFileItemRequest,
   RenameFileItemResult,
   ResolvedHierarchyLevel,
+  SaveCanvaLinksRequest,
   UndoOrganizeResult,
+  UploadFilesRequest,
+  UploadFilesResult,
 } from '../src/shared/types';
 import {
   buildCreativeFilename,
@@ -732,5 +736,205 @@ export async function createProjectHierarchy(
     createdPaths,
     customSubfoldersCreated,
     alreadyExisted: resolved.alreadyExisted,
+  };
+}
+
+async function resolveBumpedUploadPath(
+  targetDir: string,
+  filename: string,
+  targetDateStr?: string
+): Promise<string> {
+  const parsed = parseCreativeFilename(filename);
+  const dateStr = targetDateStr || formatDateToday();
+
+  if (parsed) {
+    let nextVersion = (parsed.version ?? 1) + 1;
+    for (let i = 0; i < 500; i++) {
+      const candidateName = buildCreativeFilename({
+        clientName: parsed.clientName,
+        projectName: parsed.projectName,
+        dimensions: parsed.dimensions,
+        designerCode: parsed.designerCode,
+        dateStr,
+        version: nextVersion,
+        revision: parsed.revision,
+        extension: parsed.extension,
+      });
+      const candidatePath = path.join(targetDir, candidateName);
+      if (!(await pathExists(candidatePath))) {
+        return candidatePath;
+      }
+      nextVersion++;
+    }
+  }
+
+  const ext = path.extname(filename);
+  const stem = filename.slice(0, filename.length - ext.length);
+  let ver = 2;
+  while (ver < 1000) {
+    const candidate = path.join(targetDir, `${stem}_V${ver}${ext}`);
+    if (!(await pathExists(candidate))) {
+      return candidate;
+    }
+    ver++;
+  }
+  const { targetPath } = await resolveNonCollidingPath(targetDir, filename);
+  return targetPath;
+}
+
+/**
+ * Copies external files into a target project (creating the `[Year]/[Month]/[Date]/[Client]/[Project]`
+ * hierarchy if needed, plus an optional subfolder) with duplicate conflict handling.
+ */
+export async function uploadFilesToProject(
+  request: UploadFilesRequest
+): Promise<UploadFilesResult> {
+  const resolvedRoot = path.resolve(request.rootDir);
+  const createdPaths: string[] = [];
+
+  let projectPath = '';
+  let finalClientName = sanitizeFolderName(request.clientName);
+  let finalProjectName = sanitizeFolderName(request.projectName);
+  let finalDateStr = request.dateStr || formatDateToday();
+
+  if (request.targetProjectDir && (await pathExists(request.targetProjectDir))) {
+    assertWithinRoot(request.targetProjectDir, resolvedRoot);
+    projectPath = path.resolve(request.targetProjectDir);
+  } else {
+    const projectRes = await createProjectHierarchy({
+      rootDir: resolvedRoot,
+      clientName: finalClientName,
+      projectName: finalProjectName,
+      dateStr: request.dateStr,
+    });
+    projectPath = projectRes.projectPath;
+    finalClientName = projectRes.clientName;
+    finalProjectName = projectRes.projectName;
+    finalDateStr = projectRes.dateStr;
+    createdPaths.push(...projectRes.createdPaths);
+  }
+
+  let targetDir = projectPath;
+  if (request.subfolderName && request.subfolderName.trim()) {
+    const subSegments = request.subfolderName
+      .split(/[\\/]+/)
+      .map((s) => sanitizeFolderName(s))
+      .filter((s) => s.length > 0 && s !== '.' && s !== '..');
+    if (subSegments.length > 0) {
+      targetDir = path.join(projectPath, ...subSegments);
+      assertWithinRoot(targetDir, projectPath);
+      if (!(await pathExists(targetDir))) {
+        await fs.mkdir(targetDir, { recursive: true });
+        createdPaths.push(targetDir);
+      }
+    }
+  }
+
+  let uploadedCount = 0;
+  let skippedCount = 0;
+
+  for (const rawSource of request.sourcePaths) {
+    const resolvedSource = path.resolve(rawSource);
+    try {
+      const stat = await fs.stat(resolvedSource);
+      if (!stat.isFile()) {
+        skippedCount++;
+        continue;
+      }
+    } catch {
+      skippedCount++;
+      continue;
+    }
+
+    const fileName = path.basename(resolvedSource);
+    const directTargetPath = path.join(targetDir, fileName);
+    let finalTargetPath: string;
+
+    if (request.conflictAction === 'overwrite') {
+      finalTargetPath = directTargetPath;
+    } else if (request.conflictAction === 'bump' && (await pathExists(directTargetPath))) {
+      finalTargetPath = await resolveBumpedUploadPath(targetDir, fileName, request.dateStr);
+    } else {
+      const nonColliding = await resolveNonCollidingPath(targetDir, fileName);
+      finalTargetPath = nonColliding.targetPath;
+    }
+
+    assertWithinRoot(finalTargetPath, targetDir);
+    await fs.copyFile(resolvedSource, finalTargetPath);
+    uploadedCount++;
+  }
+
+  const projectId = `${finalClientName.toLowerCase()}::${finalProjectName.toLowerCase()}`;
+
+  return {
+    clientName: finalClientName,
+    projectName: finalProjectName,
+    projectId,
+    dateStr: finalDateStr,
+    projectPath,
+    targetDir,
+    uploadedCount,
+    skippedCount,
+    isCanva: Boolean(request.isCanva),
+    createdPaths,
+  };
+}
+
+const CANVA_LINKS_FILENAME = 'canva-links.txt';
+
+export async function readCanvaLinks(projectDir: string): Promise<CanvaLinksRecord | null> {
+  const resolvedDir = path.resolve(projectDir);
+  const filePath = path.join(resolvedDir, CANVA_LINKS_FILENAME);
+  if (!(await pathExists(filePath))) return null;
+
+  const raw = await fs.readFile(filePath, 'utf8');
+  let originalLink = '';
+  let backupLink = '';
+  let updatedAt: string | undefined;
+
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^Original Canva Link:/i.test(trimmed)) {
+      originalLink = trimmed.replace(/^Original Canva Link:/i, '').trim();
+    } else if (/^Backup Canva Link:/i.test(trimmed)) {
+      backupLink = trimmed.replace(/^Backup Canva Link:/i, '').trim();
+    } else if (/^Updated:/i.test(trimmed)) {
+      updatedAt = trimmed.replace(/^Updated:/i, '').trim();
+    }
+  }
+
+  return {
+    projectDir: resolvedDir,
+    originalLink,
+    backupLink,
+    updatedAt,
+  };
+}
+
+export async function saveCanvaLinks(
+  request: SaveCanvaLinksRequest
+): Promise<CanvaLinksRecord> {
+  const resolvedDir = path.resolve(request.projectDir);
+  await fs.mkdir(resolvedDir, { recursive: true });
+  const filePath = path.join(resolvedDir, CANVA_LINKS_FILENAME);
+
+  const originalLink = request.originalLink.trim();
+  const backupLink = request.backupLink.trim();
+  const updatedAt = formatDateToday();
+
+  const content = [
+    `Original Canva Link: ${originalLink}`,
+    `Backup Canva Link: ${backupLink}`,
+    `Updated: ${updatedAt}`,
+    '',
+  ].join('\n');
+
+  await fs.writeFile(filePath, content, 'utf8');
+
+  return {
+    projectDir: resolvedDir,
+    originalLink,
+    backupLink,
+    updatedAt,
   };
 }

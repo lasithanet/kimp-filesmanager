@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDateToday, parseDateString } from '../shared/parser';
 
@@ -46,8 +47,11 @@ export const CalendarPopover: React.FC<CalendarPopoverProps> = ({
   onChange,
 }) => {
   const [open, setOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [viewMonth, setViewMonth] = useState(() => getInitialMonthYear(value));
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -57,8 +61,40 @@ export const CalendarPopover: React.FC<CalendarPopoverProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const updatePosition = () => {
+      if (!triggerRef.current) return;
+      const rect = triggerRef.current.getBoundingClientRect();
+      const popoverWidth = 296;
+      const popoverHeight = 340;
+      const left = Math.max(
+        12,
+        Math.min(rect.left, window.innerWidth - popoverWidth - 12)
+      );
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const top =
+        spaceBelow >= popoverHeight || rect.top < popoverHeight
+          ? rect.bottom + 8
+          : Math.max(12, rect.top - popoverHeight - 8);
+      setPopoverPos({ top, left });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -172,6 +208,7 @@ export const CalendarPopover: React.FC<CalendarPopoverProps> = ({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-label="Filter by Date"
         aria-haspopup="dialog"
@@ -192,12 +229,15 @@ export const CalendarPopover: React.FC<CalendarPopoverProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Select date filter"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[296px] rounded-[16px] bg-white p-4 shadow-[0_16px_40px_rgba(5,89,73,0.15)]"
-        >
+      {open &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="Select date filter"
+            style={{ top: popoverPos.top, left: popoverPos.left }}
+            className="fixed z-[100] w-[296px] rounded-[16px] bg-white p-4 shadow-[0_16px_40px_rgba(5,89,73,0.18)] ring-1 ring-[#dcebe8]"
+          >
           {/* Month & Year Header */}
           <div className="mb-3 flex items-center justify-between">
             <button
@@ -302,7 +342,8 @@ export const CalendarPopover: React.FC<CalendarPopoverProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

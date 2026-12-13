@@ -8,6 +8,7 @@ export interface ToastItem {
   title: string;
   detail?: string;
   organizeOp?: OrganizeResult;
+  onUndo?: () => void;
 }
 
 interface ToastContainerProps {
@@ -55,10 +56,16 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {toast.organizeOp && (
+              {(toast.organizeOp || toast.onUndo) && (
                 <button
                   type="button"
-                  onClick={() => onUndoOrganize(toast.id, toast.organizeOp!)}
+                  onClick={() => {
+                    if (toast.organizeOp) {
+                      onUndoOrganize(toast.id, toast.organizeOp);
+                    } else if (toast.onUndo) {
+                      toast.onUndo();
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#26a69a] px-3 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#1a9383]"
                 >
                   <Undo2 className="h-3.5 w-3.5" />

@@ -70,15 +70,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (!status) return 'Check GitHub Releases for new versions.';
     switch (status.state) {
       case 'idle':
-        return 'Checks GitHub Releases automatically on launch.';
+        return 'Updates download automatically in the background and install silently on restart.';
       case 'checking':
         return 'Checking GitHub Releases for updates...';
       case 'available':
-        return `Version v${status.version} is available — starting download...`;
+        return `Version v${status.version} is available — downloading in the background...`;
       case 'downloading':
-        return `Downloading v${status.version} (${status.percent}%)...`;
+        return `Downloading v${status.version} in background (${status.percent}%)...`;
       case 'downloaded':
-        return `Version v${status.version} is downloaded and ready to install.`;
+        return `Version v${status.version} is ready — restart to update automatically (no setup wizard).`;
       case 'not-available':
         return `Already Updated (v${status.currentVersion})`;
       case 'unavailable-dev':
@@ -532,7 +532,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-[#1a9383] px-4 text-xs font-bold text-white transition-colors hover:bg-[#055949]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Install &amp; Restart
+                Restart &amp; Update
               </button>
             )}
             <button

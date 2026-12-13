@@ -96,6 +96,7 @@ export const FileCard: React.FC<FileCardProps> = React.memo(({
   if (layout === 'list') {
     return (
       <div
+        data-file-card="true"
         draggable
         onDragStart={handleDragStart}
         onClick={(e) => onSelectClick?.(e, file)}
@@ -205,6 +206,7 @@ export const FileCard: React.FC<FileCardProps> = React.memo(({
 
   return (
     <div
+      data-file-card="true"
       draggable
       onDragStart={handleDragStart}
       onClick={(e) => onSelectClick?.(e, file)}

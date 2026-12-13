@@ -2,10 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, FolderOpen, LayoutGrid, List } from 'lucide-react';
 import { ScannedFile } from '../shared/types';
 import { getFileDockCategory } from '../shared/parser';
-import { useFileSelection } from '../hooks/useFileSelection';
+import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { FileCard } from './FileCard';
 import { QuickDragOutDock } from './QuickDragOutDock';
-import { SelectionBar } from './SelectionBar';
 
 interface UncategorizedViewProps {
   title: string;
@@ -14,7 +13,11 @@ interface UncategorizedViewProps {
   layout: 'grid' | 'list';
   onChangeLayout: (layout: 'grid' | 'list') => void;
   onOpenFile: (file: ScannedFile) => void;
-  onContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
+  onContextMenu: (
+    e: React.MouseEvent,
+    file: ScannedFile,
+    selection?: FileContextSelection
+  ) => void;
   onOpenNamingAssistant: (file: ScannedFile) => void;
   onBack: () => void;
   onMoveToTrash?: (files: ScannedFile[]) => void;
@@ -44,10 +47,12 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
     return files.filter((f) => getFileDockCategory(f) === activeExt);
   }, [files, activeExt]);
 
-  const selection = useFileSelection(displayedFiles, title);
+  const selection = useFileSelection(displayedFiles, title, onMoveToTrash);
+  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) =>
+    onContextMenu(e, file, selection.getContextSelection());
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClick={selection.handleBackgroundClick}>
       {/* Header */}
       <div className="space-y-3">
         <div className="min-w-0">
@@ -120,14 +125,6 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
         </div>
       </div>
 
-      <SelectionBar
-        selectedFiles={selection.selectedFiles}
-        totalCount={displayedFiles.length}
-        onSelectAll={selection.selectAll}
-        onClear={selection.clearSelection}
-        onMoveToTrash={onMoveToTrash}
-      />
-
       {displayedFiles.length === 0 ? (
         <div className="rounded-[12px] bg-white px-8 py-14 text-center">
           <p className="text-sm font-bold text-[#0d211e]">
@@ -154,7 +151,7 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
               layout="grid"
               designerMappings={designerMappings}
               onOpen={onOpenFile}
-              onContextMenu={onContextMenu}
+              onContextMenu={handleFileContextMenu}
               onOpenNamingAssistant={onOpenNamingAssistant}
               isSelected={selection.isSelected(file.id)}
               onSelectClick={selection.handleCardClick}
@@ -171,7 +168,7 @@ export const UncategorizedView: React.FC<UncategorizedViewProps> = ({
               layout="list"
               designerMappings={designerMappings}
               onOpen={onOpenFile}
-              onContextMenu={onContextMenu}
+              onContextMenu={handleFileContextMenu}
               onOpenNamingAssistant={onOpenNamingAssistant}
               isSelected={selection.isSelected(file.id)}
               onSelectClick={selection.handleCardClick}

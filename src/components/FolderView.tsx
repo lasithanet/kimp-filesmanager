@@ -13,12 +13,11 @@ import {
 } from '../shared/types';
 import { getLooseOrganizableFiles } from '../shared/hierarchy';
 import { getFileDockCategory } from '../shared/parser';
-import { useFileSelection } from '../hooks/useFileSelection';
+import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { FileCard } from './FileCard';
 import { DropOverlay, FolderActionsBar } from './FolderActionsBar';
 import { QuickDragOutDock } from './QuickDragOutDock';
-import { SelectionBar } from './SelectionBar';
 
 interface FolderViewProps {
   folder: ScannedFolder;
@@ -32,7 +31,11 @@ interface FolderViewProps {
   onSelectSubfolder: (folder: ScannedFolder) => void;
   onOpenFolderInExplorer: (folderPath: string) => void;
   onOpenFile: (file: ScannedFile) => void;
-  onFileContextMenu: (e: React.MouseEvent, file: ScannedFile) => void;
+  onFileContextMenu: (
+    e: React.MouseEvent,
+    file: ScannedFile,
+    selection?: FileContextSelection
+  ) => void;
   onOpenNamingAssistant?: (file: ScannedFile) => void;
   onDropExternalFiles: (
     filePaths: string[],
@@ -128,7 +131,9 @@ export const FolderView: React.FC<FolderViewProps> = ({
     [displayedUnmatchedFiles, displayedStructuredFiles]
   );
 
-  const selection = useFileSelection(orderedVisibleFiles, folder.fullPath);
+  const selection = useFileSelection(orderedVisibleFiles, folder.fullPath, onMoveToTrash);
+  const handleFileContextMenu = (e: React.MouseEvent, file: ScannedFile) =>
+    onFileContextMenu(e, file, selection.getContextSelection());
 
   const handleDragOver = (e: React.DragEvent) => {
     if (isOutboundNativeDragActive()) return;
@@ -161,6 +166,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
   return (
     <div
       className="relative min-h-full space-y-7"
+      onClick={selection.handleBackgroundClick}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -285,15 +291,6 @@ export const FolderView: React.FC<FolderViewProps> = ({
         </section>
       )}
 
-      {/* Explorer-style multi-file selection bar */}
-      <SelectionBar
-        selectedFiles={selection.selectedFiles}
-        totalCount={orderedVisibleFiles.length}
-        onSelectAll={selection.selectAll}
-        onClear={selection.clearSelection}
-        onMoveToTrash={onMoveToTrash}
-      />
-
       {/* Uncategorized Files in Folder */}
       {displayedUnmatchedFiles.length > 0 && (
         <section className="space-y-3">
@@ -309,7 +306,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
                   layout="grid"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   onOpenNamingAssistant={onOpenNamingAssistant}
                   isSelected={selection.isSelected(file.id)}
                   onSelectClick={selection.handleCardClick}
@@ -326,7 +323,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
                   layout="list"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   onOpenNamingAssistant={onOpenNamingAssistant}
                   isSelected={selection.isSelected(file.id)}
                   onSelectClick={selection.handleCardClick}
@@ -353,7 +350,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
                   layout="grid"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   isSelected={selection.isSelected(file.id)}
                   onSelectClick={selection.handleCardClick}
                   getDragFiles={selection.getDragFiles}
@@ -369,7 +366,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
                   layout="list"
                   designerMappings={designerMappings}
                   onOpen={onOpenFile}
-                  onContextMenu={onFileContextMenu}
+                  onContextMenu={handleFileContextMenu}
                   isSelected={selection.isSelected(file.id)}
                   onSelectClick={selection.handleCardClick}
                   getDragFiles={selection.getDragFiles}

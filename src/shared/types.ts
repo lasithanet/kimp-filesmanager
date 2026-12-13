@@ -23,6 +23,7 @@ export const SUPPORTED_EXTENSIONS = [
   'pps',
   'ppsx',
   'rtf',
+  'mp4',
 ] as const;
 
 export type SupportedExtension = (typeof SUPPORTED_EXTENSIONS)[number];
@@ -235,6 +236,86 @@ export interface MoveToTrashResult {
   failed: Array<{ path: string; error: string }>;
 }
 
+export type ZipProjectMode = 'auto' | 'general' | 'canva';
+export type ZipConflictAction = 'keep_both' | 'overwrite' | 'bump';
+
+export interface ZipAnalysisResult {
+  zipPath: string;
+  zipName: string;
+  totalFiles: number;
+  supportedFiles: number;
+  parsedFilesCount: number;
+  extensions: string[];
+  sampleFiles: string[];
+  fileNames: string[];
+  detectedType: 'general' | 'canva';
+  detectionReasons: string[];
+  detectedClientName: string;
+  matchedExistingClient: string | null;
+  detectedProjectName: string;
+  detectedDateStr: string;
+}
+
+export interface ExtractZipRequest {
+  zipPath: string;
+  rootDir: string;
+  clientName: string;
+  projectName: string;
+  dateStr?: string;
+  isCanva: boolean;
+  conflictAction?: ZipConflictAction;
+}
+
+export interface ExtractZipResult {
+  clientName: string;
+  projectName: string;
+  projectId: string;
+  dateStr: string;
+  projectPath: string;
+  extractedCount: number;
+  skippedCount: number;
+  isCanva: boolean;
+  createdPaths: string[];
+}
+
+export interface UploadFilesRequest {
+  sourcePaths: string[];
+  rootDir: string;
+  clientName: string;
+  projectName: string;
+  dateStr?: string;
+  subfolderName?: string;
+  isCanva?: boolean;
+  conflictAction?: ZipConflictAction;
+  targetProjectDir?: string;
+}
+
+export interface UploadFilesResult {
+  clientName: string;
+  projectName: string;
+  projectId: string;
+  dateStr: string;
+  projectPath: string;
+  targetDir: string;
+  uploadedCount: number;
+  skippedCount: number;
+  isCanva: boolean;
+  createdPaths: string[];
+}
+
+export interface CanvaLinksRecord {
+  projectDir: string;
+  originalLink: string;
+  backupLink: string;
+  updatedAt?: string;
+}
+
+export interface SaveCanvaLinksRequest {
+  projectDir: string;
+  originalLink: string;
+  backupLink: string;
+}
+
 export interface ClientSummary {
   id: string;
   name: string;
@@ -359,6 +440,14 @@ export interface KimpApi {
   organizeByFileType: (directory: string) => Promise<OrganizeResult>;
   undoOrganize: (operation: OrganizeResult) => Promise<UndoOrganizeResult>;
   moveFilesToTrash: (filePaths: string[]) => Promise<MoveToTrashResult>;
+
+  selectZipFile: () => Promise<string | null>;
+  analyzeZipFile: (zipPath: string, existingClients: string[]) => Promise<ZipAnalysisResult>;
+  extractZipToProject: (request: ExtractZipRequest) => Promise<ExtractZipResult>;
+  selectFilesToUpload: () => Promise<string[]>;
+  uploadFilesToProject: (request: UploadFilesRequest) => Promise<UploadFilesResult>;
+  getCanvaLinks: (projectDir: string) => Promise<CanvaLinksRecord | null>;
+  saveCanvaLinks: (request: SaveCanvaLinksRequest) => Promise<CanvaLinksRecord>;
 
   getPathForFile: (file: File) => string;
   getMediaUrl: (filePath: string, mtimeMs?: number, thumb?: boolean) => string;

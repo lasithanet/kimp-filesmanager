@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScannedFile } from '../shared/types';
 
+export interface FileContextSelection {
+  selectedFiles: ScannedFile[];
+  totalCount: number;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+}
+
 export interface FileSelectionState {
   selectedIds: Set<string>;
   selectedFiles: ScannedFile[];
   selectedCount: number;
   isSelected: (fileId: string) => boolean;
   handleCardClick: (e: React.MouseEvent, file: ScannedFile) => void;
+  handleBackgroundClick: (e: React.MouseEvent) => void;
   getDragFiles: (draggedFile: ScannedFile) => ScannedFile[];
+  getContextSelection: () => FileContextSelection;
   selectAll: () => void;
   clearSelection: () => void;
 }
@@ -17,12 +26,14 @@ export interface FileSelectionState {
  * - Click to select single file
  * - Ctrl/Cmd + Click to toggle file in selection
  * - Shift + Click for range selection
- * - Ctrl/Cmd + A to select all visible files, Escape to clear
+ * - Ctrl/Cmd + A to select all visible files, Escape or background click to clear
+ * - Delete key to move selected files to Recycle Bin
  * - Dragging any selected file drags all selected files together
  */
 export function useFileSelection(
   visibleFiles: ScannedFile[],
-  resetKey?: string
+  resetKey?: string,
+  onDeleteSelected?: (files: ScannedFile[]) => void
 ): FileSelectionState {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const lastAnchorIdRef = useRef<string | null>(null);
@@ -60,7 +71,12 @@ export function useFileSelection(
     lastAnchorIdRef.current = null;
   }, []);
 
-  // Keyboard shortcuts: Ctrl/Cmd+A to select all, Escape to clear selection
+  const selectedFiles = useMemo(() => {
+    if (selectedIds.size === 0) return [];
+    return visibleFiles.filter((f) => selectedIds.has(f.id));
+  }, [visibleFiles, selectedIds]);
+
+  // Keyboard shortcuts: Ctrl/Cmd+A to select all, Escape to clear selection, Delete to trash selected
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -72,9 +88,18 @@ export function useFileSelection(
           target.isContentEditable);
       if (isEditing) return;
 
+      // Never act behind an open modal overlay
+      if (document.querySelector('.fixed.inset-0.z-50')) return;
+
       if (e.key === 'Escape' && selectedIds.size > 0) {
         setSelectedIds(new Set());
         lastAnchorIdRef.current = null;
+        return;
+      }
+
+      if (e.key === 'Delete' && selectedFiles.length > 0 && onDeleteSelected) {
+        e.preventDefault();
+        onDeleteSelected(selectedFiles);
         return;
       }
 
@@ -86,7 +111,7 @@ export function useFileSelection(
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visibleFiles, selectedIds.size]);
+  }, [visibleFiles, selectedIds.size, selectedFiles, onDeleteSelected]);
 
   const handleCardClick = useCallback(
     (e: React.MouseEvent, file: ScannedFile) => {
@@ -130,10 +155,21 @@ export function useFileSelection(
     [visibleFiles]
   );
 
-  const selectedFiles = useMemo(() => {
-    if (selectedIds.size === 0) return [];
-    return visibleFiles.filter((f) => selectedIds.has(f.id));
-  }, [visibleFiles, selectedIds]);
+  const handleBackgroundClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (selectedIds.size === 0) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '[data-file-card], button, a, input, select, textarea, [role="button"]'
+        )
+      ) {
+        return;
+      }
+      clearSelection();
+    },
+    [selectedIds.size, clearSelection]
+  );
 
   const isSelected = useCallback(
     (fileId: string) => selectedIds.has(fileId),
@@ -150,13 +186,25 @@ export function useFileSelection(
     [selectedIds, selectedFiles]
   );
 
+  const getContextSelection = useCallback(
+    (): FileContextSelection => ({
+      selectedFiles,
+      totalCount: visibleFiles.length,
+      onSelectAll: selectAll,
+      onClearSelection: clearSelection,
+    }),
+    [selectedFiles, visibleFiles.length, selectAll, clearSelection]
+  );
+
   return {
     selectedIds,
     selectedFiles,
     selectedCount: selectedFiles.length,
     isSelected,
     handleCardClick,
+    handleBackgroundClick,
     getDragFiles,
+    getContextSelection,
     selectAll,
     clearSelection,
   };
