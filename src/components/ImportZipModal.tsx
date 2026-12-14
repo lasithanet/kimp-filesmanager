@@ -12,7 +12,7 @@ import {
   UserCheck,
   UserPlus,
   X,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   CreateProjectPreviewResult,
   ExtractZipRequest,
@@ -573,7 +573,7 @@ export const ImportZipModal: React.FC<ImportZipModalProps> = ({
                         }}
                         onFocus={() => setClientDropdownOpen(true)}
                         placeholder="Select or type new client…"
-                        className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 pr-8 text-sm font-semibold text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#1a9383]"
+                        className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2.5 pr-8 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
                       />
                       <button
                         type="button"
@@ -634,7 +634,7 @@ export const ImportZipModal: React.FC<ImportZipModalProps> = ({
                         setSubmitError(null);
                       }}
                       placeholder="e.g. Summer Campaign"
-                      className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-sm font-semibold text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#1a9383]"
+                      className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2.5 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
                     />
                   </div>
                 </div>
@@ -660,7 +660,7 @@ export const ImportZipModal: React.FC<ImportZipModalProps> = ({
                         value={originalCanvaLink}
                         onChange={(e) => setOriginalCanvaLink(e.target.value)}
                         placeholder="https://www.canva.com/design/..."
-                        className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-xs font-medium text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#7d2ae8]"
+                        className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#7d2ae8]/25"
                       />
                     </div>
                     <div>
@@ -673,7 +673,7 @@ export const ImportZipModal: React.FC<ImportZipModalProps> = ({
                         value={backupCanvaLink}
                         onChange={(e) => setBackupCanvaLink(e.target.value)}
                         placeholder="https://www.canva.com/design/..."
-                        className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-xs font-medium text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#7d2ae8]"
+                        className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#7d2ae8]/25"
                       />
                     </div>
                   </div>

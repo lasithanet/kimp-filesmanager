@@ -115,17 +115,29 @@ describe('buildWorkspaceHierarchy & searchWorkspace (strict file-first)', () => 
     expect(dec03.versions[0].revisions[0].label).toBe('Revision 01');
   });
 
-  it('filters by designer full name, file type, and date (structured files only)', () => {
+  it('filters by client/project word-prefix search, designer, file type, and date', () => {
     const h = buildWorkspaceHierarchy(scan);
     const mappings = { LM: 'Lasitha Madhusanka', AK: 'Amaya Perera' };
 
-    const byFullName = searchWorkspace(
+    // First letter of 2nd word in project name ("Tacos" / "Towel") matches, while middle-of-word letter does not
+    const bySecondWordStart = searchWorkspace(
       h,
       scan.files,
-      { search: 'Lasitha', designer: '', fileType: '', date: '' },
+      { search: 't', designer: '', fileType: '', date: '' },
       mappings
     );
-    expect(byFullName.files).toHaveLength(2);
+    expect(bySecondWordStart.projects).toHaveLength(1);
+    expect(bySecondWordStart.files.length).toBeGreaterThan(0);
+
+    const byMiddleLetter = searchWorkspace(
+      h,
+      scan.files,
+      { search: 'z', designer: '', fileType: '', date: '' },
+      mappings
+    );
+    expect(byMiddleLetter.clients).toHaveLength(0);
+    expect(byMiddleLetter.projects).toHaveLength(0);
+    expect(byMiddleLetter.files).toHaveLength(0);
 
     const byTypeAndDate = searchWorkspace(
       h,

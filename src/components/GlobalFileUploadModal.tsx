@@ -12,7 +12,7 @@ import {
   UserCheck,
   UserPlus,
   X,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   CreateProjectPreviewResult,
   FolderTemplate,
@@ -20,7 +20,12 @@ import {
   WorkspaceHierarchy,
   ZipConflictAction,
 } from '../shared/types';
-import { formatDateToday, sanitizeFolderName } from '../shared/parser';
+import {
+  buildCreativeFilename,
+  extractExtension,
+  formatDateToday,
+  sanitizeFolderName,
+} from '../shared/parser';
 import { AnalyzedUploadBatch } from '../utils/uploadAnalyzer';
 import { CalendarPopover } from './CalendarPopover';
 import { CanvaIcon } from './CanvaIcon';
@@ -63,6 +68,13 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
   const [dateStr, setDateStr] = useState(() => formatDateToday());
   const [isCanva, setIsCanva] = useState(false);
 
+  // Optional standard naming for unstructured files
+  const [applyStandardNaming, setApplyStandardNaming] = useState(false);
+  const [designerCode, setDesignerCode] = useState(() => hierarchy.allDesigners[0] || 'LM');
+  const [dimensions, setDimensions] = useState('');
+  const [versionStr, setVersionStr] = useState('1');
+  const [revisionStr, setRevisionStr] = useState('1');
+
   // Optional subfolder inside the project
   const [subfolderName, setSubfolderName] = useState('');
 
@@ -87,6 +99,11 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
     setShowFilesList(false);
     setShowDuplicatesList(true);
     setConflictAction('keep_both');
+    setApplyStandardNaming(false);
+    setDesignerCode(hierarchy.allDesigners[0] || 'LM');
+    setDimensions('');
+    setVersionStr('1');
+    setRevisionStr('1');
     setClientDropdownOpen(false);
     setProjectDropdownOpen(false);
     setSubfolderName(defaultSubfolder ?? '');
@@ -260,11 +277,40 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
     return existingClientNames.filter((c) => c.toLowerCase().includes(q));
   }, [existingClientNames, clientName]);
 
-  if (!open || !batch) return null;
-
   const cleanClient = sanitizeFolderName(clientName);
   const cleanProject = sanitizeFolderName(effectiveProjectName);
   const cleanSubfolder = sanitizeFolderName(subfolderName);
+
+  const parsedVersion = versionStr.trim() ? Math.max(1, Number.parseInt(versionStr, 10) || 1) : null;
+  const parsedRevision = revisionStr.trim() ? Math.max(1, Number.parseInt(revisionStr, 10) || 1) : null;
+  const firstFileName = batch?.fileNames[0] ?? 'file.png';
+  const previewFormattedName = useMemo(() => {
+    if (!applyStandardNaming || !cleanClient || !cleanProject) return '';
+    const ext = extractExtension(firstFileName) || 'png';
+    return buildCreativeFilename({
+      clientName: matchedClient?.name ?? cleanClient,
+      projectName: cleanProject,
+      dimensions: dimensions.trim() || null,
+      designerCode: designerCode.trim() || 'LM',
+      dateStr,
+      version: parsedVersion,
+      revision: parsedRevision,
+      extension: ext,
+    });
+  }, [
+    applyStandardNaming,
+    cleanClient,
+    cleanProject,
+    matchedClient,
+    firstFileName,
+    dimensions,
+    designerCode,
+    dateStr,
+    parsedVersion,
+    parsedRevision,
+  ]);
+
+  if (!open || !batch) return null;
 
   const existingSubfolderChips = Array.from(
     new Set([
@@ -299,6 +345,15 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
         targetProjectDir:
           projectMode === 'existing' && selectedExistingProject
             ? selectedExistingProject.folderPath
+            : undefined,
+        applyStandardNaming:
+          !batch.allValidNaming && applyStandardNaming
+            ? {
+                designerCode: designerCode.trim() || 'LM',
+                dimensions: dimensions.trim() || null,
+                version: parsedVersion,
+                revision: parsedRevision,
+              }
             : undefined,
       });
       onClose();
@@ -505,7 +560,7 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
                     }}
                     onFocus={() => setClientDropdownOpen(true)}
                     placeholder="Select existing client or type a new one…"
-                    className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 pr-8 text-sm font-semibold text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#1a9383]"
+                    className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2.5 pr-8 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
                   />
                   <button
                     type="button"
@@ -595,7 +650,7 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setProjectDropdownOpen((v) => !v)}
-                    className="flex w-full items-center justify-between rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-left text-sm font-semibold text-[#055949] transition-colors hover:border-[#1a9383]"
+                    className="flex w-full items-center justify-between rounded-[10px] bg-[#eef5f3] px-3.5 py-2.5 text-left text-sm font-semibold text-[#055949] transition-all hover:bg-[#e5efec]"
                   >
                     <span className="truncate">
                       {selectedExistingProject?.name ?? availableProjects[0].name}
@@ -662,7 +717,7 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
                         setError(null);
                       }}
                       placeholder="Enter new project name…"
-                      className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-sm font-semibold text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#1a9383]"
+                      className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2.5 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
                     />
                   </div>
                   <div>
@@ -693,7 +748,7 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
                 value={subfolderName}
                 onChange={(e) => setSubfolderName(e.target.value)}
                 placeholder="Leave blank to place directly in project folder, or type e.g. 01_Source"
-                className="w-full rounded-[10px] border border-[#cfe0dd] bg-white px-3 py-2 text-xs font-semibold text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#1a9383]"
+                className="w-full rounded-[10px] bg-[#eef5f3] px-3.5 py-2 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
               />
               {existingSubfolderChips.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -717,6 +772,94 @@ export const GlobalFileUploadModal: React.FC<GlobalFileUploadModalProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Optional Standard Naming Suggestion (when filenames don't match convention) */}
+            {!batch.allValidNaming && (
+              <div className="border-t border-[#cfe0dd] pt-4">
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-[#dcebe8] bg-[#f4faf8] px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#1a9383]" />
+                    <div>
+                      <p className="text-xs font-extrabold text-[#055949]">
+                        Apply Standard File Naming
+                      </p>
+                      <p className="text-[11px] text-[#5c726f]">
+                        Rename unstructured files to match Kimp naming convention
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={applyStandardNaming}
+                    onChange={(e) => setApplyStandardNaming(e.target.checked)}
+                    className="h-4 w-4 accent-[#055949]"
+                  />
+                </label>
+
+                {applyStandardNaming && (
+                  <div className="mt-3 space-y-2.5 rounded-[12px] border border-[#dcebe8] bg-white p-3">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5c726f]">
+                          Designer
+                        </label>
+                        <input
+                          type="text"
+                          value={designerCode}
+                          onChange={(e) => setDesignerCode(e.target.value)}
+                          placeholder="LM"
+                          className="w-full rounded-[8px] bg-[#eef5f3] px-2.5 py-1.5 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5c726f]">
+                          Dimensions
+                        </label>
+                        <input
+                          type="text"
+                          value={dimensions}
+                          onChange={(e) => setDimensions(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full rounded-[8px] bg-[#eef5f3] px-2.5 py-1.5 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5c726f]">
+                          Version
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={versionStr}
+                          onChange={(e) => setVersionStr(e.target.value)}
+                          placeholder="1"
+                          className="w-full rounded-[8px] bg-[#eef5f3] px-2.5 py-1.5 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5c726f]">
+                          Revision
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={revisionStr}
+                          onChange={(e) => setRevisionStr(e.target.value)}
+                          placeholder="1"
+                          className="w-full rounded-[8px] bg-[#eef5f3] px-2.5 py-1.5 text-xs font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#1a9383]/25"
+                        />
+                      </div>
+                    </div>
+                    {previewFormattedName && (
+                      <div className="rounded-[8px] bg-[#f4faf8] px-2.5 py-1.5 text-[11px] text-[#055949]">
+                        <span className="font-bold">Preview: </span>
+                        <span className="font-mono">{previewFormattedName}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Destination Preview */}
             {(preview || (projectMode === 'existing' && selectedExistingProject)) && (

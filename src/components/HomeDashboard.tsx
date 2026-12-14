@@ -10,7 +10,7 @@ import {
   Layers,
   Users,
   FileCode2,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   ClientSummary,
   ProjectSummary,

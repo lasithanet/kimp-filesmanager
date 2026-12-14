@@ -846,7 +846,28 @@ export async function uploadFilesToProject(
       continue;
     }
 
-    const fileName = path.basename(resolvedSource);
+    const originalFileName = path.basename(resolvedSource);
+    let fileName = originalFileName;
+    if (request.applyStandardNaming) {
+      const ext = extractExtension(originalFileName);
+      if (ext) {
+        const rev =
+          request.applyStandardNaming.revision !== null
+            ? request.applyStandardNaming.revision + uploadedCount
+            : null;
+        fileName = buildCreativeFilename({
+          clientName: finalClientName,
+          projectName: finalProjectName,
+          dimensions: request.applyStandardNaming.dimensions ?? null,
+          designerCode: request.applyStandardNaming.designerCode || 'LM',
+          dateStr: finalDateStr,
+          version: request.applyStandardNaming.version,
+          revision: rev,
+          extension: ext,
+        });
+      }
+    }
+
     const directTargetPath = path.join(targetDir, fileName);
     let finalTargetPath: string;
 

@@ -4,7 +4,7 @@ import {
   FolderPlus,
   ExternalLink,
   Calendar,
-} from 'lucide-react';
+} from './HugeIcons';
 import { CanvaIcon } from './CanvaIcon';
 import {
   ClientSummary,
@@ -17,7 +17,7 @@ import { getLooseOrganizableFiles } from '../shared/hierarchy';
 import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { DesignerBadge, Tooltip } from './Tooltip';
 import { FormatChip } from './FormatTile';
-import { DropOverlay, FolderActionsBar } from './FolderActionsBar';
+import { FolderActionsBar } from './FolderActionsBar';
 
 interface ProjectGridProps {
   client: ClientSummary;
@@ -130,12 +130,6 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <DropOverlay
-        visible={isDragging}
-        title={`Import & Rename into ${client.name}`}
-        subtitle="Drop files here to launch the Smart Naming Assistant with auto-suggested versions."
-      />
-
       {/* Client Header + Folder Tools */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>

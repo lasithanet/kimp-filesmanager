@@ -8,7 +8,7 @@ import {
   Plus,
   Sparkles,
   X,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   CreateProjectPreviewResult,
   CreateProjectRequest,

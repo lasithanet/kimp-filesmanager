@@ -24,6 +24,12 @@ export const SUPPORTED_EXTENSIONS = [
   'ppsx',
   'rtf',
   'mp4',
+  'mov',
+  'webm',
+  'mkv',
+  'avi',
+  'mp3',
+  'wav',
 ] as const;
 
 export type SupportedExtension = (typeof SUPPORTED_EXTENSIONS)[number];
@@ -288,6 +294,12 @@ export interface UploadFilesRequest {
   isCanva?: boolean;
   conflictAction?: ZipConflictAction;
   targetProjectDir?: string;
+  applyStandardNaming?: {
+    designerCode: string;
+    dimensions?: string | null;
+    version: number | null;
+    revision: number | null;
+  };
 }
 
 export interface UploadFilesResult {
@@ -445,6 +457,7 @@ export interface KimpApi {
   analyzeZipFile: (zipPath: string, existingClients: string[]) => Promise<ZipAnalysisResult>;
   extractZipToProject: (request: ExtractZipRequest) => Promise<ExtractZipResult>;
   selectFilesToUpload: () => Promise<string[]>;
+  stageDroppedFiles: (files: Array<{ name: string; data: Uint8Array }>) => Promise<string[]>;
   uploadFilesToProject: (request: UploadFilesRequest) => Promise<UploadFilesResult>;
   getCanvaLinks: (projectDir: string) => Promise<CanvaLinksRecord | null>;
   saveCanvaLinks: (request: SaveCanvaLinksRequest) => Promise<CanvaLinksRecord>;

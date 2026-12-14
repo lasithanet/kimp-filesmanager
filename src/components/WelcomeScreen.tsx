@@ -1,5 +1,5 @@
 import React from 'react';
-import { FolderOpen, Clock, Layers, Sparkles, FolderTree } from 'lucide-react';
+import { FolderOpen, Clock, Layers, Sparkles, FolderTree } from './HugeIcons';
 import { BrandLogo } from './BrandLogo';
 
 interface WelcomeScreenProps {

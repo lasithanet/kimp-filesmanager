@@ -6,7 +6,7 @@ import {
   Settings,
   Users,
   FolderSync,
-} from 'lucide-react';
+} from './HugeIcons';
 import { AppUpdateStatus, ClientSummary, WorkspaceHierarchy } from '../shared/types';
 import { BrandLogo } from './BrandLogo';
 

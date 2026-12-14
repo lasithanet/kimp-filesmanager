@@ -4,7 +4,7 @@ import {
   ExternalLink,
   LayoutGrid,
   List,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   FolderTemplate,
   ScannedFile,
@@ -16,7 +16,7 @@ import { getFileDockCategory } from '../shared/parser';
 import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { FileCard } from './FileCard';
-import { DropOverlay, FolderActionsBar } from './FolderActionsBar';
+import { FolderActionsBar } from './FolderActionsBar';
 import { QuickDragOutDock } from './QuickDragOutDock';
 
 interface FolderViewProps {
@@ -171,12 +171,6 @@ export const FolderView: React.FC<FolderViewProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <DropOverlay
-        visible={isDragging}
-        title={`Drop files into ${folder.name}`}
-        subtitle="Launch the Smart Naming Assistant to rename and move files cleanly."
-      />
-
       {/* Header */}
       <div className="space-y-3">
         <div className="min-w-0">

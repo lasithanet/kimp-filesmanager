@@ -80,6 +80,8 @@ const api: KimpApi = {
   extractZipToProject: (request: ExtractZipRequest) =>
     ipcRenderer.invoke('zip:extractToProject', request),
   selectFilesToUpload: () => ipcRenderer.invoke('files:selectToUpload'),
+  stageDroppedFiles: (files: Array<{ name: string; data: Uint8Array }>) =>
+    ipcRenderer.invoke('files:stageDropped', files),
   uploadFilesToProject: (request: UploadFilesRequest) =>
     ipcRenderer.invoke('files:uploadToProject', request),
   getCanvaLinks: (projectDir: string) => ipcRenderer.invoke('canva:getLinks', projectDir),

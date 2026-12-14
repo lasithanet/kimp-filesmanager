@@ -8,7 +8,7 @@ import {
   SlidersHorizontal,
   RefreshCw,
   RotateCcw,
-} from 'lucide-react';
+} from './HugeIcons';
 import { AppSettings, AppUpdateStatus, FolderTemplate } from '../shared/types';
 import { sanitizeFolderName } from '../shared/parser';
 import { DesignerBadge } from './Tooltip';

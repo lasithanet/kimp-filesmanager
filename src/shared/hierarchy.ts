@@ -876,10 +876,48 @@ export function hasActiveFilters(filters: FilterState): boolean {
   );
 }
 
+function matchesWordPrefix(name: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+
+  const lowerName = name.trim().toLowerCase();
+  if (!lowerName) return false;
+
+  // Split by spaces, hyphens, underscores, or camelCase boundaries
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+
+  const queryParts = q.split(/[\s_-]+/).filter(Boolean);
+  if (queryParts.length > 1) {
+    // Multi-word query: each query word must match the start of words in order (or full name prefix)
+    if (lowerName.startsWith(q)) return true;
+    let wordIdx = 0;
+    for (const qp of queryParts) {
+      let found = false;
+      while (wordIdx < words.length) {
+        if (words[wordIdx].startsWith(qp)) {
+          found = true;
+          wordIdx++;
+          break;
+        }
+        wordIdx++;
+      }
+      if (!found) return false;
+    }
+    return true;
+  }
+
+  // Single-word / letter query: match start of the 1st word, 2nd word, or any word
+  return words.some((w) => w.startsWith(q));
+}
+
 export function fileMatchesFilters(
   file: ScannedFile,
   filters: FilterState,
-  designerMappings: Record<string, string>
+  _designerMappings: Record<string, string>
 ): boolean {
   if (filters.designer) {
     if (!file.parsed || file.parsed.designerCode !== filters.designer) {
@@ -896,31 +934,12 @@ export function fileMatchesFilters(
       return false;
     }
   }
-  const q = filters.search.trim().toLowerCase();
+  const q = filters.search.trim();
   if (q) {
-    const designerFull = file.parsed
-      ? (designerMappings[file.parsed.designerCode] ?? '').toLowerCase()
-      : '';
-    const haystack = [
-      file.name,
-      file.relativePath,
-      file.extensionUpper,
-      file.parsed?.clientName ?? '',
-      file.parsed?.projectName ?? '',
-      file.parsed?.dimensions ?? '',
-      file.parsed?.designerCode ?? '',
-      designerFull,
-      file.parsed?.dateStr ?? '',
-      file.parsed?.version !== null && file.parsed?.version !== undefined
-        ? `v${file.parsed.version}`
-        : '',
-      file.parsed?.revision !== null && file.parsed?.revision !== undefined
-        ? `r${file.parsed.revision}`
-        : '',
-    ]
-      .join(' ')
-      .toLowerCase();
-    if (!haystack.includes(q)) {
+    if (!file.parsed) return false;
+    const matchesClient = matchesWordPrefix(file.parsed.clientName, q);
+    const matchesProject = matchesWordPrefix(file.parsed.projectName, q);
+    if (!matchesClient && !matchesProject) {
       return false;
     }
   }
@@ -937,7 +956,9 @@ export function searchWorkspace(
   projects: ProjectSummary[];
   files: ScannedFile[];
 } {
-  const q = filters.search.trim().toLowerCase();
+  const q = filters.search.trim();
+  const hasNonTextFilters = Boolean(filters.designer || filters.fileType || filters.date);
+
   const matchedFiles = allFiles.filter(
     (f) => f.parsed !== null && fileMatchesFilters(f, filters, designerMappings)
   );
@@ -955,25 +976,24 @@ export function searchWorkspace(
   }
 
   const clients = hierarchy.clients.filter((c) => {
-    if (matchedClientNames.has(c.name.toLowerCase())) return true;
-    if (q && !filters.designer && !filters.fileType && !filters.date) {
-      return c.name.toLowerCase().includes(q);
+    if (q) {
+      if (!matchesWordPrefix(c.name, q)) return false;
+      return !hasNonTextFilters || matchedClientNames.has(c.name.toLowerCase());
     }
-    return false;
+    return matchedClientNames.has(c.name.toLowerCase());
   });
 
   const projects: ProjectSummary[] = [];
   for (const c of hierarchy.clients) {
     for (const p of c.projects) {
-      if (matchedProjectIds.has(p.id)) {
-        projects.push(p);
-      } else if (
-        q &&
-        !filters.designer &&
-        !filters.fileType &&
-        !filters.date &&
-        (p.name.toLowerCase().includes(q) || p.clientName.toLowerCase().includes(q))
-      ) {
+      if (q) {
+        const nameMatches =
+          matchesWordPrefix(p.name, q) || matchesWordPrefix(p.clientName, q);
+        if (!nameMatches) continue;
+        if (!hasNonTextFilters || matchedProjectIds.has(p.id)) {
+          projects.push(p);
+        }
+      } else if (matchedProjectIds.has(p.id)) {
         projects.push(p);
       }
     }

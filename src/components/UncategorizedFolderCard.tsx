@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Folder } from 'lucide-react';
+import { Folder } from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 import { FormatChip } from './FormatTile';
 

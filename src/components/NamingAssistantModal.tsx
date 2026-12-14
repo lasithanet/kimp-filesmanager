@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Sparkles, X, ArrowRight, RefreshCw } from 'lucide-react';
+import { Sparkles, X, ArrowRight, RefreshCw } from './HugeIcons';
 import {
   RenameFileItemRequest,
   WorkspaceHierarchy,

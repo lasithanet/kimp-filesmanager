@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, FolderOpen, LayoutGrid, List } from 'lucide-react';
+import { ArrowLeft, FolderOpen, LayoutGrid, List } from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 import { getFileDockCategory } from '../shared/parser';
 import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Link2, Loader2, Save, X } from 'lucide-react';
+import { ExternalLink, Link2, Loader2, Save, X } from './HugeIcons';
 import { CanvaIcon } from './CanvaIcon';
 
 interface CanvaLinksModalProps {
@@ -147,7 +147,7 @@ export const CanvaLinksModal: React.FC<CanvaLinksModalProps> = ({
                         setError(null);
                       }}
                       placeholder="https://www.canva.com/design/..."
-                      className="w-full rounded-[10px] border border-[#cfe0dd] bg-white py-2 pl-9 pr-3 text-sm font-medium text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#7d2ae8]"
+                      className="w-full rounded-[10px] bg-[#eef5f3] py-2.5 pl-9 pr-3 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#7d2ae8]/25"
                     />
                   </div>
                   {originalLink.trim() && (
@@ -178,7 +178,7 @@ export const CanvaLinksModal: React.FC<CanvaLinksModalProps> = ({
                         setError(null);
                       }}
                       placeholder="https://www.canva.com/design/..."
-                      className="w-full rounded-[10px] border border-[#cfe0dd] bg-white py-2 pl-9 pr-3 text-sm font-medium text-[#055949] placeholder-[#92a6a3] outline-none transition-colors focus:border-[#7d2ae8]"
+                      className="w-full rounded-[10px] bg-[#eef5f3] py-2.5 pl-9 pr-3 text-sm font-semibold text-[#055949] placeholder-[#7c8c89] outline-none transition-all focus:bg-white focus:ring-2 focus:ring-[#7d2ae8]/25"
                     />
                   </div>
                   {backupLink.trim() && (

@@ -6,7 +6,7 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
-} from 'lucide-react';
+} from './HugeIcons';
 import {
   ClientSummary,
   ScannedFile,

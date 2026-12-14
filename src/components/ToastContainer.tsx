@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, AlertCircle, Undo2, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Undo2, X } from './HugeIcons';
 import { OrganizeResult } from '../shared/types';
 
 export interface ToastItem {

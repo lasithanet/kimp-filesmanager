@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, List, Layers, AlignJustify, Maximize2 } from 'lucide-react';
+import { LayoutGrid, List, Layers, AlignJustify, Maximize2 } from './HugeIcons';
 import {
   DateGroupSummary,
   ProjectSummary,

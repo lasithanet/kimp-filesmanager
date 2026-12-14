@@ -11,6 +11,7 @@ import {
 } from 'electron';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -752,6 +753,22 @@ function registerIpcHandlers(): void {
     return res.filePaths;
   });
 
+  ipcMain.handle(
+    'files:stageDropped',
+    async (_event, files: Array<{ name: string; data: Uint8Array }>) => {
+      const stageDir = path.join(os.tmpdir(), `kimp-drop-${Date.now()}`);
+      await fs.mkdir(stageDir, { recursive: true });
+      const stagedPaths: string[] = [];
+      for (const f of files) {
+        const safeName = path.basename(f.name || 'dropped-file');
+        const dest = path.join(stageDir, safeName);
+        await fs.writeFile(dest, Buffer.from(f.data));
+        stagedPaths.push(dest);
+      }
+      return stagedPaths;
+    }
+  );
+
   ipcMain.handle('files:uploadToProject', async (_event, request: UploadFilesRequest) => {
     if (activeRootDir) {
       assertWithinRoot(request.rootDir, activeRootDir);
@@ -871,6 +888,12 @@ function createMainWindow(): void {
       sandbox: true,
       webSecurity: true,
     },
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('file://')) {
+      event.preventDefault();
+    }
   });
 
   mainWindow.on('maximize', () => {

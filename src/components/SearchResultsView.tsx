@@ -1,5 +1,5 @@
 import React from 'react';
-import { FolderOpen, LayoutGrid, List, SearchX } from 'lucide-react';
+import { FolderOpen, LayoutGrid, List, SearchX } from './HugeIcons';
 import { ClientSummary, ProjectSummary, ScannedFile } from '../shared/types';
 import { FileContextSelection, useFileSelection } from '../hooks/useFileSelection';
 import { FileCard } from './FileCard';

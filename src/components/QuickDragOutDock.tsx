@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, GripVertical } from 'lucide-react';
+import { ArrowUpRight, GripVertical } from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 import { getFileDockCategory } from '../shared/parser';
 import { startNativeDragFiles } from '../utils/nativeDrag';

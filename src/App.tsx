@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileArchive, Upload } from 'lucide-react';
+import { FileArchive, Upload } from './components/HugeIcons';
 import {
   AppSettings,
   ClientSummary,
@@ -946,11 +946,11 @@ export const App: React.FC = () => {
         return;
       }
 
-      const batch = analyzeDroppedFilesBatch(paths, hierarchy, allWorkspaceFiles);
+      try {
+        const batch = analyzeDroppedFilesBatch(paths, hierarchy, allWorkspaceFiles);
 
-      // Valid naming + all target project folders exist + no duplicates anywhere -> upload silently without dialog
-      if (batch.canSilentAutoUpload && batch.autoUploadGroups.length > 0) {
-        try {
+        // Valid naming + all target project folders exist + no duplicates anywhere -> upload silently without dialog
+        if (batch.canSilentAutoUpload && batch.autoUploadGroups.length > 0) {
           let totalUploaded = 0;
           let lastResult: {
             clientName: string;
@@ -1005,18 +1005,18 @@ export const App: React.FC = () => {
                 ? `${lastResult.clientName} • ${lastResult.projectName}`
                 : `Added to ${batch.autoUploadGroups.length} matching projects`,
           });
-        } catch (err) {
-          pushToast({
-            tone: 'error',
-            title: 'Auto-upload failed',
-            detail: err instanceof Error ? err.message : String(err),
-          });
+          return;
         }
-        return;
-      }
 
-      // Otherwise open confirmation / assignment modal
-      setUploadBatch(batch);
+        // Otherwise open confirmation / assignment modal
+        setUploadBatch(batch);
+      } catch (err) {
+        pushToast({
+          tone: 'error',
+          title: 'Failed to process dropped files',
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
     },
     [hierarchy, allWorkspaceFiles, settings.canvaProjectIds, performScan, pushToast]
   );
@@ -1091,7 +1091,7 @@ export const App: React.FC = () => {
     };
 
     const onDragOver = (e: DragEvent) => {
-      if (!hasExternalFiles(e.dataTransfer)) return;
+      if (isOutboundNativeDragActive()) return;
       e.preventDefault();
       if (e.dataTransfer) {
         e.dataTransfer.dropEffect = 'copy';
@@ -1118,12 +1118,41 @@ export const App: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
 
-      const paths = files
-        .map((f) => window.kimp?.getPathForFile(f) ?? '')
-        .filter((p) => p.length > 0);
+      const directPaths: string[] = [];
+      const virtualFiles: File[] = [];
+      for (const f of files) {
+        const p = window.kimp?.getPathForFile(f) ?? '';
+        if (p.length > 0) {
+          directPaths.push(p);
+        } else {
+          virtualFiles.push(f);
+        }
+      }
 
-      if (paths.length > 0) {
-        void handleProcessIncomingPaths(paths);
+      if (virtualFiles.length > 0 && window.kimp?.stageDroppedFiles) {
+        void (async () => {
+          try {
+            const payloads = await Promise.all(
+              virtualFiles.map(async (f) => ({
+                name: f.name,
+                data: new Uint8Array(await f.arrayBuffer()),
+              }))
+            );
+            const staged = await window.kimp.stageDroppedFiles(payloads);
+            const allPaths = [...directPaths, ...staged];
+            if (allPaths.length > 0) {
+              await handleProcessIncomingPaths(allPaths);
+            }
+          } catch {
+            pushToast({
+              tone: 'error',
+              title: 'Could not read dropped file',
+              detail: 'Please extract the file first or use Upload Files in the top bar.',
+            });
+          }
+        })();
+      } else if (directPaths.length > 0) {
+        void handleProcessIncomingPaths(directPaths);
       } else {
         pushToast({
           tone: 'error',
@@ -1133,14 +1162,14 @@ export const App: React.FC = () => {
       }
     };
 
-    window.addEventListener('dragenter', onDragEnter);
-    window.addEventListener('dragover', onDragOver);
-    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('dragenter', onDragEnter, true);
+    window.addEventListener('dragover', onDragOver, true);
+    window.addEventListener('dragleave', onDragLeave, true);
     window.addEventListener('drop', onDrop, true);
     return () => {
-      window.removeEventListener('dragenter', onDragEnter);
-      window.removeEventListener('dragover', onDragOver);
-      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('dragenter', onDragEnter, true);
+      window.removeEventListener('dragover', onDragOver, true);
+      window.removeEventListener('dragleave', onDragLeave, true);
       window.removeEventListener('drop', onDrop, true);
     };
   }, [scanResult, handleProcessIncomingPaths, pushToast]);

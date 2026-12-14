@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderPlus, X } from 'lucide-react';
+import { FolderPlus, X } from './HugeIcons';
 import { sanitizeFolderName } from '../shared/parser';
 
 interface NewFolderModalProps {

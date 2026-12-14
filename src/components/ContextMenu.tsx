@@ -8,7 +8,7 @@ import {
   Sparkles,
   Trash2,
   X,
-} from 'lucide-react';
+} from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 import { FileContextSelection } from '../hooks/useFileSelection';
 

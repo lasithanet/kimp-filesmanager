@@ -5,7 +5,7 @@ import {
   Sparkles,
   ExternalLink,
   Layers,
-} from 'lucide-react';
+} from './HugeIcons';
 import { FolderTemplate, ScannedFile } from '../shared/types';
 import { isMockupFilename } from '../shared/parser';
 import { Tooltip } from './Tooltip';

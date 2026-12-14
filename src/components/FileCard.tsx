@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, MoreHorizontal, Sparkles } from 'lucide-react';
+import { Check, MoreHorizontal, Sparkles } from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 import {
   formatFileSize,

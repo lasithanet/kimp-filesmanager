@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Download, RotateCcw, Sparkles, X } from './HugeIcons';
 import { AppUpdateStatus } from '../shared/types';
 
 export const UpdateBanner: React.FC = () => {

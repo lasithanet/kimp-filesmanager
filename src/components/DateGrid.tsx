@@ -4,7 +4,7 @@ import {
   Folder,
   ExternalLink,
   Upload,
-} from 'lucide-react';
+} from './HugeIcons';
 import { CanvaIcon } from './CanvaIcon';
 import {
   DateGroupSummary,
@@ -18,7 +18,7 @@ import { getLooseOrganizableFiles } from '../shared/hierarchy';
 import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { DesignerBadge } from './Tooltip';
 import { FormatChip } from './FormatTile';
-import { DropOverlay, FolderActionsBar } from './FolderActionsBar';
+import { FolderActionsBar } from './FolderActionsBar';
 import { UncategorizedFolderCard } from './UncategorizedFolderCard';
 
 interface DateGridProps {
@@ -121,12 +121,6 @@ export const DateGrid: React.FC<DateGridProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <DropOverlay
-        visible={isDragging}
-        title={`Add & Auto-Name into ${project.name}`}
-        subtitle={`Next suggested revision: V${nextVer} • R${nextRev}`}
-      />
-
       {/* Project Header & Tools */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 flex-1">

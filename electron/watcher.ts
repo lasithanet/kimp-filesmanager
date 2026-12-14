@@ -1,4 +1,5 @@
 import chokidar, { FSWatcher } from 'chokidar';
+import fsSync from 'node:fs';
 import path from 'node:path';
 
 export interface WatchChangePayload {
@@ -19,8 +20,20 @@ const IGNORED_BASENAMES = new Set([
   'system volume information',
 ]);
 
+function isIgnoredWatchPath(filePath: string): boolean {
+  const base = path.basename(filePath).toLowerCase();
+  return (
+    IGNORED_BASENAMES.has(base) ||
+    base.startsWith('~$') ||
+    base.endsWith('.tmp') ||
+    base.endsWith('.crdownload') ||
+    base.endsWith('.part')
+  );
+}
+
 export class WorkspaceWatcher {
   private watcher: FSWatcher | null = null;
+  private nativeWatcher: fsSync.FSWatcher | null = null;
   private activeRoot: string | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
   private lastPayload: WatchChangePayload | null = null;
@@ -33,25 +46,6 @@ export class WorkspaceWatcher {
 
     const resolvedRoot = path.resolve(rootDir);
     this.activeRoot = resolvedRoot;
-
-    this.watcher = chokidar.watch(resolvedRoot, {
-      ignoreInitial: true,
-      persistent: true,
-      usePolling: false,
-      ignored: (filePath: string) => {
-        const base = path.basename(filePath).toLowerCase();
-        if (
-          IGNORED_BASENAMES.has(base) ||
-          base.startsWith('~$') ||
-          base.endsWith('.tmp') ||
-          base.endsWith('.crdownload') ||
-          base.endsWith('.part')
-        ) {
-          return true;
-        }
-        return false;
-      },
-    });
 
     const emitDebounced = (event: string, changedPath: string, delayMs: number) => {
       if (!this.activeRoot) return;
@@ -68,6 +62,37 @@ export class WorkspaceWatcher {
         this.debounceTimer = null;
       }, delayMs);
     };
+
+    // On Windows, native recursive fs.watch holds a single handle on rootDir only,
+    // so subfolders are never locked when the user renames or deletes them in Explorer.
+    if (process.platform === 'win32') {
+      try {
+        this.nativeWatcher = fsSync.watch(
+          resolvedRoot,
+          { recursive: true },
+          (eventType, filename) => {
+            if (!filename) return;
+            const fullPath = path.join(resolvedRoot, filename.toString());
+            if (isIgnoredWatchPath(fullPath)) return;
+            const delayMs = eventType === 'rename' ? 450 : 2000;
+            emitDebounced(eventType, fullPath, delayMs);
+          }
+        );
+        this.nativeWatcher.on('error', (err) => {
+          console.warn('[kimp-watcher] Watch error:', err);
+        });
+        return;
+      } catch (err) {
+        console.warn('[kimp-watcher] Native recursive watch fallback to chokidar:', err);
+      }
+    }
+
+    this.watcher = chokidar.watch(resolvedRoot, {
+      ignoreInitial: true,
+      persistent: true,
+      usePolling: false,
+      ignored: (filePath: string) => isIgnoredWatchPath(filePath),
+    });
 
     // Structural events (add/remove file or folder) refresh quickly (450ms);
     // in-place file content writes are heavily debounced (2000ms) to avoid thrashing during saves.
@@ -89,6 +114,15 @@ export class WorkspaceWatcher {
     }
     this.lastPayload = null;
     this.activeRoot = null;
+
+    if (this.nativeWatcher) {
+      try {
+        this.nativeWatcher.close();
+      } catch {
+        // Ignore close error
+      }
+      this.nativeWatcher = null;
+    }
 
     if (this.watcher) {
       const current = this.watcher;

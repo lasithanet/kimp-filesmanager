@@ -8,7 +8,7 @@ import {
   FileCode2,
   Upload,
   User,
-} from 'lucide-react';
+} from './HugeIcons';
 import { FilterState, ScanProgressPayload, WorkspaceHierarchy } from '../shared/types';
 import { hasActiveFilters } from '../shared/hierarchy';
 import { CustomSelect } from './CustomSelect';

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Trash2, X } from './HugeIcons';
 import { ScannedFile } from '../shared/types';
 
 interface TrashConfirmModalProps {
