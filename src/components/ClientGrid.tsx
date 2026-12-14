@@ -16,7 +16,6 @@ import { formatRelativeDate } from '../shared/parser';
 import { getLooseOrganizableFiles } from '../shared/hierarchy';
 import { DesignerBadge, Tooltip } from './Tooltip';
 import { FormatChip } from './FormatTile';
-import { UncategorizedFolderCard } from './UncategorizedFolderCard';
 
 const PAGE_SIZE_OPTIONS = [12, 24, 48] as const;
 
@@ -51,7 +50,7 @@ export const ClientGrid: React.FC<ClientGridProps> = ({
   hierarchy,
   designerMappings,
   onSelectClient,
-  onOpenUncategorized,
+  onOpenUncategorized: _onOpenUncategorized,
   onSelectRootFolder,
   onOpenFolderInExplorer,
   onOrganizeByFileType,
@@ -173,13 +172,6 @@ export const ClientGrid: React.FC<ClientGridProps> = ({
 
       {/* Level 1: Paginated Client Cards Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {safePage === 1 && hierarchy.rootUncategorizedFiles.length > 0 && (
-          <UncategorizedFolderCard
-            files={hierarchy.rootUncategorizedFiles}
-            subtitle="Workspace files not matching standard naming"
-            onOpen={onOpenUncategorized}
-          />
-        )}
         {paginatedClients.map((client) => (
           <div
             key={client.id}

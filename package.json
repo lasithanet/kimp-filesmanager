@@ -1,6 +1,6 @@
 {
   "name": "kimp-filesmanager",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Kimp Creative Asset & Client File Manager — Electron Desktop App",
   "repository": "https://github.com/lasithanet/kimp-filesmanager",
   "main": "dist-electron/main.cjs",
@@ -64,9 +64,8 @@
       ]
     },
     "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "allowElevation": false,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
