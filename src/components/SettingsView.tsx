@@ -264,10 +264,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <h2 className="text-base font-extrabold text-[#0d211e]">
               Quick Subfolder Template Presets
             </h2>
-            <p className="text-xs text-[#5d6b69]">
-              Choose the active preset created by the one-click &ldquo;Create Standard Project
-              Folders&rdquo; button.
-            </p>
           </div>
         </div>
 
@@ -407,9 +403,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div>
             <h2 className="text-base font-extrabold text-[#0d211e]">Default View Preferences</h2>
-            <p className="text-xs text-[#5d6b69]">
-              Control how files open inside Date and Folder views by default.
-            </p>
           </div>
         </div>
 
