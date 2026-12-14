@@ -1589,10 +1589,15 @@ export const App: React.FC = () => {
         open={createProjectModal.open}
         rootDir={hierarchy.rootDir}
         existingClients={hierarchy.clients.map((c) => c.name)}
+        clients={hierarchy.clients}
         lockedClientName={createProjectModal.lockedClientName}
         activeTemplate={activeTemplate}
         onClose={() => setCreateProjectModal({ open: false, lockedClientName: null })}
         onCreate={handleCreateProject}
+        onNavigateToProject={(clientId, project) => {
+          setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setRoute({ kind: 'project', clientId, projectId: project.id });
+        }}
       />
 
       <ImportZipModal

@@ -3,7 +3,6 @@ import {
   Copy,
   Folder,
   ExternalLink,
-  Upload,
 } from './HugeIcons';
 import { CanvaIcon } from './CanvaIcon';
 import {
@@ -19,7 +18,6 @@ import { isOutboundNativeDragActive } from '../utils/nativeDrag';
 import { DesignerBadge } from './Tooltip';
 import { FormatChip } from './FormatTile';
 import { FolderActionsBar } from './FolderActionsBar';
-import { UncategorizedFolderCard } from './UncategorizedFolderCard';
 
 interface DateGridProps {
   project: ProjectSummary;
@@ -80,8 +78,6 @@ export const DateGrid: React.FC<DateGridProps> = ({
     return project.dates.filter((d) => d.dimensionsList.includes(activeDim));
   }, [project.dates, activeDim]);
 
-  const nextVer = project.latestVersion ?? 1;
-  const nextRev = (project.latestRevision ?? 0) + 1;
 
   const handleDragOver = (e: React.DragEvent) => {
     if (isOutboundNativeDragActive()) return;
@@ -212,12 +208,8 @@ export const DateGrid: React.FC<DateGridProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Dates · Newest First ({visibleDates.length})
+            Dates · Newest First
           </h2>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef2f2] px-3 py-1 text-[11px] font-semibold text-[#5d6b69]">
-            <Upload className="h-3 w-3 text-[#1a9383]" />
-            Drop files here to auto-increment V{nextVer}-R{nextRev}
-          </span>
         </div>
 
         {visibleDates.length === 0 && project.uncategorizedFiles.length === 0 ? (
@@ -256,13 +248,6 @@ export const DateGrid: React.FC<DateGridProps> = ({
           </div>
         ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {project.uncategorizedFiles.length > 0 && (
-            <UncategorizedFolderCard
-              files={project.uncategorizedFiles}
-              subtitle="Files not matching standard naming"
-              onOpen={onOpenUncategorized}
-            />
-          )}
           {visibleDates.map((dateGroup, index) => (
             <div
               key={dateGroup.id}
@@ -334,7 +319,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
       {project.customSubfolders.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Project Subfolders ({project.customSubfolders.length})
+            Project Subfolders
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {project.customSubfolders.map((folder) => (
@@ -378,6 +363,44 @@ export const DateGrid: React.FC<DateGridProps> = ({
                 </button>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* Uncategorized Files */}
+      {project.uncategorizedFiles.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
+            Uncategorized Files
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+              onClick={onOpenUncategorized}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenUncategorized();
+                }
+              }}
+              className="group flex cursor-pointer items-center justify-between gap-3 rounded-[14px] bg-white px-4 py-3.5 transition-colors hover:bg-[#edf7f5]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-[#fff3d6] text-[#946200] transition-colors group-hover:bg-[#1a9383] group-hover:text-white">
+                  <Folder className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-[#0d211e]">
+                    Uncategorized Files
+                  </p>
+                  <p className="text-[11px] font-medium tabular-nums text-[#a4a7aa]">
+                    {project.uncategorizedFiles.length}{' '}
+                    {project.uncategorizedFiles.length === 1 ? 'file' : 'files'}
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       )}

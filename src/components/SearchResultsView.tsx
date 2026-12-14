@@ -104,7 +104,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       {clients.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Matching Clients ({clients.length})
+            Matching Clients
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {clients.map((client) => (
@@ -137,7 +137,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       {projects.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Matching Projects ({projects.length})
+            Matching Projects
           </h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {projects.map((project) => (
@@ -184,7 +184,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       {files.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Matching Files ({files.length})
+            Matching Files
           </h2>
           {layout === 'grid' ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

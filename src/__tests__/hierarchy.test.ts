@@ -276,4 +276,50 @@ describe('buildWorkspaceHierarchy & searchWorkspace (strict file-first)', () => 
       'rough-sketch.jpg',
     ]);
   });
+
+  it('updates folderPath and merges subfolders when a newer date location is created for an existing project', () => {
+    const multiDateScan: WorkspaceScanResult = {
+      rootDir: root,
+      rootName: 'Workspace',
+      scannedAt: Date.now(),
+      totalScannedFiles: 1,
+      ignoredFileCount: 0,
+      folders: [
+        makeFolder(root, '2026'),
+        makeFolder(root, '2026/December 2026'),
+        makeFolder(root, '2026/December 2026/03-Dec-2026'),
+        makeFolder(root, '2026/December 2026/03-Dec-2026/Cat'),
+        makeFolder(root, '2026/December 2026/03-Dec-2026/Cat/bat'),
+        makeFolder(root, '2026/December 2026/14-Dec-2026', true),
+        makeFolder(root, '2026/December 2026/14-Dec-2026/Cat', true),
+        makeFolder(root, '2026/December 2026/14-Dec-2026/Cat/bat', true),
+        makeFolder(root, '2026/December 2026/14-Dec-2026/Cat/bat/01_Source', true),
+      ],
+      files: [
+        makeFile(
+          root,
+          '2026/December 2026/03-Dec-2026/Cat/bat/Cat-bat-LM-03-Dec-2026-V1-R1.ai',
+          100
+        ),
+      ],
+      userCreatedProjects: [
+        {
+          clientName: 'Cat',
+          projectName: 'bat',
+          folderPath: `${root}/2026/December 2026/14-Dec-2026/Cat/bat`,
+          dateStr: '14-Dec-2026',
+          createdAt: 5000,
+        },
+      ],
+    };
+
+    const h = buildWorkspaceHierarchy(multiDateScan);
+    expect(h.clients).toHaveLength(1);
+    const cat = h.clients[0];
+    expect(cat.projects).toHaveLength(1);
+    const bat = cat.projects[0];
+    expect(bat.folderPath).toBe(`${root}/2026/December 2026/14-Dec-2026/Cat/bat`);
+    expect(bat.customSubfolders.map((f) => f.name)).toEqual(['01_Source']);
+    expect(bat.dates.map((d) => d.dateStr)).toEqual(['03-Dec-2026']);
+  });
 });

@@ -76,7 +76,7 @@ export const QuickDragOutDock: React.FC<QuickDragOutDockProps> = ({
 
   return (
     <div
-      className="inline-flex max-w-full flex-wrap items-center justify-end gap-2 rounded-[10px] bg-[#e8eded] px-2.5 py-1.5"
+      className="flex w-full flex-wrap items-center justify-start gap-2 rounded-[10px] bg-[#e8eded] px-2.5 py-1.5"
       aria-label="Quick drag-out dock"
     >
       <span className="inline-flex select-none items-center gap-1 pl-1 pr-0.5 text-xs font-bold text-[#a4a7aa]">

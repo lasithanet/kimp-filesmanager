@@ -140,11 +140,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
             <span className="font-bold tabular-nums text-[#055949]">
               {client.projectCount}
             </span>{' '}
-            {client.projectCount === 1 ? 'project' : 'projects'} ·{' '}
-            <span className="font-bold tabular-nums text-[#055949]">
-              {client.totalFileCount}
-            </span>{' '}
-            {client.totalFileCount === 1 ? 'file' : 'files'}
+            {client.projectCount === 1 ? 'project' : 'projects'}
             {client.customSubfolders.length > 0 && (
               <>
                 {' '}
@@ -404,7 +400,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
       {client.customSubfolders.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Custom Subfolders ({client.customSubfolders.length})
+            Custom Subfolders
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {client.customSubfolders.map((folder) => (

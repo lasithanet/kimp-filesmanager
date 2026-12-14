@@ -134,9 +134,47 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             activeExtension={activeExt}
             onToggleExtension={setSelectedExt}
           />
+        </div>
+      </div>
 
-          {/* Right-Side Segmented Controls */}
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+      {/* Dimension Filter Strip & View Mode / Layout Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {dateGroup.dimensionsList.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5d6b69]">
+              <Maximize2 className="h-3.5 w-3.5 text-[#1a9383]" />
+              Dimensions:
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeDimension('')}
+              className={`rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors ${
+                activeDim === ''
+                  ? 'bg-[#1a9383] text-white'
+                  : 'bg-[#e8eded] text-[#4c5f5c] hover:bg-[#dce5e4]'
+              }`}
+            >
+              All Sizes
+            </button>
+            {dateGroup.dimensionsList.map((dim) => (
+              <button
+                key={dim}
+                type="button"
+                onClick={() => onChangeDimension(activeDim === dim ? '' : dim)}
+                className={`rounded-[8px] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                  activeDim === dim
+                    ? 'bg-[#055949] text-white'
+                    : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#e2f2ef]'
+                }`}
+              >
+                {dim}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Right-Side Segmented Controls */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {/* Grouped vs Flat */}
           <div className="inline-flex rounded-[10px] bg-[#e8eded] p-1.5">
             <button
@@ -194,44 +232,8 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
               List
             </button>
           </div>
-          </div>
         </div>
       </div>
-
-      {/* Dimension Filter Strip inside Date View */}
-      {dateGroup.dimensionsList.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5d6b69]">
-            <Maximize2 className="h-3.5 w-3.5 text-[#1a9383]" />
-            Dimensions:
-          </span>
-          <button
-            type="button"
-            onClick={() => onChangeDimension('')}
-            className={`rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors ${
-              activeDim === ''
-                ? 'bg-[#1a9383] text-white'
-                : 'bg-[#e8eded] text-[#4c5f5c] hover:bg-[#dce5e4]'
-            }`}
-          >
-            All Sizes
-          </button>
-          {dateGroup.dimensionsList.map((dim) => (
-            <button
-              key={dim}
-              type="button"
-              onClick={() => onChangeDimension(activeDim === dim ? '' : dim)}
-              className={`rounded-[8px] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                activeDim === dim
-                  ? 'bg-[#055949] text-white'
-                  : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#e2f2ef]'
-              }`}
-            >
-              {dim}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Grouped by Version -> Revision (plus Standard / Unversioned and Base tags) */}
       {viewMode === 'grouped' ? (

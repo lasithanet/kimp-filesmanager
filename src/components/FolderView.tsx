@@ -238,7 +238,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
       {subfolders.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Folders ({subfolders.length})
+            Folders
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {subfolders.map((sub) => (
@@ -289,7 +289,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
       {displayedUnmatchedFiles.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#946200]">
-            Uncategorized Files ({displayedUnmatchedFiles.length})
+            Uncategorized Files
           </h2>
           {layout === 'grid' ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -333,7 +333,7 @@ export const FolderView: React.FC<FolderViewProps> = ({
       {displayedStructuredFiles.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-            Structured Assets ({displayedStructuredFiles.length})
+            Structured Assets
           </h2>
           {layout === 'grid' ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

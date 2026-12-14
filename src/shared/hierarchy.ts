@@ -346,16 +346,59 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
       });
     }
 
-    // Surface user-created empty projects under this client when no parsed files exist in them yet
-    for (const ucp of userProjectsByClient.get(bucket.name.toLowerCase()) ?? []) {
+    // Surface user-created empty projects under this client and attach newer date folders to existing projects
+    const clientUserProjects = [...(userProjectsByClient.get(bucket.name.toLowerCase()) ?? [])].sort(
+      (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
+    );
+    for (const ucp of clientUserProjects) {
       const pKey = ucp.projectName.toLowerCase();
-      if (projectMap.has(pKey)) continue;
-      if (pendingProjects.some((p) => p.projectName.toLowerCase() === pKey)) continue;
-
       const ucpFolderKey = normalizePathKey(ucp.folderPath);
       matchedSubfolderKeys.add(ucpFolderKey);
       const ucpSubfolders = subfoldersByParentDir.get(ucpFolderKey) ?? [];
       const folderObj = folderMap.get(ucpFolderKey);
+
+      const existingPending = pendingProjects.find(
+        (p) => p.projectName.toLowerCase() === pKey
+      );
+      if (existingPending) {
+        if (!existingPending.ownedDirKeys.includes(ucpFolderKey)) {
+          existingPending.ownedDirKeys.push(ucpFolderKey);
+          existingPending.ownedDirKeys.sort((a, b) => b.length - a.length);
+        }
+
+        // Merge any subfolders inside this user-created project folder
+        const seenSubKeys = new Set(
+          existingPending.customSubfolders.map((sf) => normalizePathKey(sf.fullPath))
+        );
+        for (const sub of ucpSubfolders) {
+          const subKey = normalizePathKey(sub.fullPath);
+          if (!seenSubKeys.has(subKey)) {
+            seenSubKeys.add(subKey);
+            existingPending.customSubfolders.push(sub);
+          }
+        }
+
+        // If this user-created folder exists on disk and is newer than existing files, point folderPath to it
+        const latestExistingFileTs = existingPending.files.reduce(
+          (max, f) => Math.max(max, f.parsed?.dateTimestamp ?? 0),
+          0
+        );
+        const ucpDateTs = parseDateString(ucp.dateStr)?.timestamp ?? 0;
+        const existingFallbackTs = existingPending.fallbackMtimeMs ?? 0;
+        if (
+          folderObj &&
+          (ucpDateTs >= latestExistingFileTs || ucp.createdAt > existingFallbackTs)
+        ) {
+          existingPending.folderPath = ucp.folderPath;
+          existingPending.hasDedicatedFolder = true;
+          existingPending.fallbackDateStr = ucp.dateStr;
+          existingPending.fallbackMtimeMs = Math.max(
+            existingFallbackTs,
+            folderObj.mtimeMs || ucp.createdAt
+          );
+        }
+        continue;
+      }
 
       pendingProjects.push({
         clientName: bucket.name,

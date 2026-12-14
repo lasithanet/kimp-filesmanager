@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  Calendar,
   Check,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
   FolderPlus,
   Folders,
   Plus,
@@ -10,9 +13,11 @@ import {
   X,
 } from './HugeIcons';
 import {
+  ClientSummary,
   CreateProjectPreviewResult,
   CreateProjectRequest,
   FolderTemplate,
+  ProjectSummary,
 } from '../shared/types';
 import { formatDateToday, sanitizeFolderName } from '../shared/parser';
 import { CalendarPopover } from './CalendarPopover';
@@ -21,20 +26,36 @@ interface CreateProjectModalProps {
   open: boolean;
   rootDir: string;
   existingClients: string[];
+  clients?: ClientSummary[];
   lockedClientName?: string | null;
   activeTemplate: FolderTemplate;
   onClose: () => void;
   onCreate: (request: CreateProjectRequest) => Promise<void>;
+  onNavigateToProject?: (clientId: string, project: ProjectSummary) => void;
+}
+
+interface MatchedProjectCandidate {
+  client: ClientSummary;
+  project: ProjectSummary;
+  isSameClient: boolean;
+  isExact: boolean;
+  score: number;
+}
+
+function normalizeProjectSearchKey(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, '');
 }
 
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   open,
   rootDir,
   existingClients,
+  clients = [],
   lockedClientName = null,
   activeTemplate,
   onClose,
   onCreate,
+  onNavigateToProject,
 }) => {
   const [clientName, setClientName] = useState('');
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
@@ -101,6 +122,83 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [clientDropdownOpen]);
 
+  const todayStr = formatDateToday();
+  const cleanClient = sanitizeFolderName(clientName);
+  const cleanProject = sanitizeFolderName(projectName);
+
+  const filteredClients = useMemo(() => {
+    const q = clientName.trim().toLowerCase();
+    if (!q) return existingClients;
+    return existingClients.filter((c) => c.toLowerCase().includes(q));
+  }, [existingClients, clientName]);
+
+  const matchingProjects = useMemo<MatchedProjectCandidate[]>(() => {
+    const q = projectName.trim().toLowerCase();
+    const qNorm = normalizeProjectSearchKey(projectName);
+    if (!q && !qNorm) return [];
+
+    const clientKey = cleanClient.toLowerCase();
+    const clientNorm = normalizeProjectSearchKey(cleanClient);
+    const matches: MatchedProjectCandidate[] = [];
+
+    for (const client of clients) {
+      const cLower = client.name.toLowerCase();
+      const cNorm = normalizeProjectSearchKey(client.name);
+      const isSameClient =
+        Boolean(clientKey) && (cLower === clientKey || (clientNorm.length > 0 && cNorm === clientNorm));
+
+      for (const project of client.projects) {
+        const pLower = project.name.toLowerCase();
+        const pNorm = normalizeProjectSearchKey(project.name);
+        const isExact = pLower === q || (qNorm.length > 0 && pNorm === qNorm);
+        const isPrefix = pLower.startsWith(q) || (qNorm.length >= 2 && pNorm.startsWith(qNorm));
+        const isSubstring =
+          pLower.includes(q) || (qNorm.length >= 2 && pNorm.includes(qNorm));
+
+        if (!isExact && !isPrefix && !isSubstring) continue;
+
+        let score = 0;
+        if (isSameClient) score += 200;
+        if (isExact) score += 120;
+        else if (isPrefix) score += 60;
+        else score += 20;
+
+        matches.push({
+          client,
+          project,
+          isSameClient,
+          isExact,
+          score,
+        });
+      }
+    }
+
+    matches.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.project.lastModifiedMs !== a.project.lastModifiedMs) {
+        return b.project.lastModifiedMs - a.project.lastModifiedMs;
+      }
+      return a.project.name.localeCompare(b.project.name, undefined, { sensitivity: 'base' });
+    });
+
+    return matches.slice(0, 5);
+  }, [clients, projectName, cleanClient]);
+
+  const exactMatchProject = useMemo(
+    () => matchingProjects.find((m) => m.isExact) ?? null,
+    [matchingProjects]
+  );
+
+  // When an existing project matches the typed name, creating it in another location must use the present date
+  const isDateLockedToPresent = Boolean(exactMatchProject);
+  const effectiveDateStr = isDateLockedToPresent ? todayStr : dateStr;
+
+  useEffect(() => {
+    if (open && isDateLockedToPresent && dateStr !== todayStr) {
+      setDateStr(todayStr);
+    }
+  }, [open, isDateLockedToPresent, dateStr, todayStr]);
+
   // Live preview of resolved [Year]/[Month]/[Date]/[Client]/[Project] hierarchy
   useEffect(() => {
     if (!open || !rootDir || typeof window.kimp === 'undefined') return;
@@ -111,7 +209,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           rootDir,
           clientName,
           projectName,
-          dateStr,
+          dateStr: effectiveDateStr,
         })
         .then((res) => {
           if (!cancelled) setPreview(res);
@@ -125,19 +223,13 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, rootDir, clientName, projectName, dateStr]);
-
-  const filteredClients = useMemo(() => {
-    const q = clientName.trim().toLowerCase();
-    if (!q) return existingClients;
-    return existingClients.filter((c) => c.toLowerCase().includes(q));
-  }, [existingClients, clientName]);
+  }, [open, rootDir, clientName, projectName, effectiveDateStr]);
 
   if (!open) return null;
 
-  const cleanClient = sanitizeFolderName(clientName);
-  const cleanProject = sanitizeFolderName(projectName);
   const isClientLocked = Boolean(lockedClientName) && !isClientUnlocked;
+  const sameLocationAlreadyExistsToday =
+    Boolean(exactMatchProject) && Boolean(preview?.alreadyExisted) && effectiveDateStr === todayStr;
 
   const addSubfolderName = (raw: string) => {
     const parts = raw
@@ -204,7 +296,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         rootDir,
         clientName: cleanClient,
         projectName: cleanProject,
-        dateStr,
+        dateStr: effectiveDateStr,
         customSubfolders: finalSubfolders,
       });
       onClose();
@@ -358,15 +450,32 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
-                Date
-              </span>
+              <div className="mb-1.5 flex items-center gap-1.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
+                  Date
+                </span>
+                {isDateLockedToPresent && (
+                  <span className="rounded-[5px] bg-[#e2f2ef] px-1.5 py-0.5 text-[10px] font-extrabold text-[#055949]">
+                    Present Date
+                  </span>
+                )}
+              </div>
               <div className="flex h-11 items-center">
-                <CalendarPopover
-                  value={dateStr}
-                  availableDates={[]}
-                  onChange={(next) => setDateStr(next || formatDateToday())}
-                />
+                {isDateLockedToPresent ? (
+                  <div
+                    className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[#e2f2ef] px-3.5 text-xs font-bold tabular-nums text-[#055949]"
+                    title="Creating an existing project name in another location uses today's present date"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-[#1a9383]" />
+                    <span>{todayStr}</span>
+                  </div>
+                ) : (
+                  <CalendarPopover
+                    value={dateStr}
+                    availableDates={[]}
+                    onChange={(next) => setDateStr(next || formatDateToday())}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -388,6 +497,110 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               placeholder="e.g., Heather Whitehouse 2026 Banner"
               className="h-11 w-full rounded-[8px] bg-[#e8eded] px-3.5 text-sm font-semibold text-[#0d211e] placeholder-[#7f8c8a] transition-colors focus:bg-[#edf7f5]"
             />
+
+            {/* Live Available / Matching Projects while typing */}
+            {matchingProjects.length > 0 && (
+              <div className="mt-2.5 rounded-[10px] bg-[#f4f6f6] p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b69]">
+                    {exactMatchProject
+                      ? 'Available Project Found'
+                      : `Matching Projects (${matchingProjects.length})`}
+                  </span>
+                  {exactMatchProject && (
+                    <span className="rounded-[5px] bg-[#fff3d6] px-2 py-0.5 text-[10px] font-extrabold text-[#946200]">
+                      Open existing or create in {todayStr}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {matchingProjects.map(({ client, project, isSameClient, isExact }) => (
+                    <div
+                      key={project.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-[8px] px-3 py-2 ${
+                        isExact ? 'bg-[#e2f2ef]' : 'bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#1a9383]" />
+                          <span className="truncate text-xs font-extrabold text-[#0d211e]">
+                            {project.name}
+                          </span>
+                          <span
+                            className={`rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold ${
+                              isSameClient
+                                ? 'bg-[#1a9383] text-white'
+                                : 'bg-[#e8eded] text-[#4c5f5c]'
+                            }`}
+                          >
+                            {client.name}
+                          </span>
+                          <span className="rounded-[5px] bg-white/80 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#055949]">
+                            {project.latestVersionLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] font-medium text-[#5d6b69]">
+                          {project.dateRangeLabel} · {project.totalFileCount}{' '}
+                          {project.totalFileCount === 1 ? 'file' : 'files'} ·{' '}
+                          <span className="font-mono text-[10px]">{project.folderPath}</span>
+                        </p>
+                      </div>
+
+                      {onNavigateToProject && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onNavigateToProject(client.id, project);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-[7px] bg-[#055949] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#1a9383]"
+                        >
+                          Open Project
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {exactMatchProject && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-white px-3 py-2 text-[11px] text-[#4c5f5c]">
+                    <span>
+                      {sameLocationAlreadyExistsToday ? (
+                        <>
+                          <strong className="text-[#946200]">
+                            Already exists in {cleanClient} for today ({todayStr}).
+                          </strong>{' '}
+                          Open the project above or switch client to create in another location.
+                        </>
+                      ) : (
+                        <>
+                          Want a separate folder instead? Creating below will place it in{' '}
+                          <strong className="text-[#055949]">
+                            {cleanClient || 'the selected client'} ({todayStr})
+                          </strong>
+                          .
+                        </>
+                      )}
+                    </span>
+                    {sameLocationAlreadyExistsToday && isClientLocked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsClientUnlocked(true);
+                          window.setTimeout(() => clientInputRef.current?.focus(), 20);
+                        }}
+                        className="shrink-0 rounded-[6px] bg-[#e2f2ef] px-2.5 py-1 text-[11px] font-bold text-[#055949] transition-colors hover:bg-[#1a9383] hover:text-white"
+                      >
+                        Switch Client
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Row 3: Optional Custom Subfolders */}
@@ -525,11 +738,17 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting || !cleanClient || !cleanProject}
+              disabled={
+                submitting || !cleanClient || !cleanProject || sameLocationAlreadyExistsToday
+              }
               className="inline-flex h-10 items-center gap-1.5 rounded-[8px] bg-[#1a9383] px-5 text-xs font-bold text-white transition-colors hover:bg-[#26a69a] disabled:bg-[#a4a7aa]"
             >
               <FolderPlus className="h-3.5 w-3.5" />
-              {submitting ? 'Creating…' : 'Create Project'}
+              {submitting
+                ? 'Creating…'
+                : exactMatchProject && !sameLocationAlreadyExistsToday
+                  ? `Create in ${todayStr}`
+                  : 'Create Project'}
             </button>
           </div>
         </form>
