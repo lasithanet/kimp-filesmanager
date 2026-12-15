@@ -15,6 +15,7 @@ import {
   isCanvaFolderName,
   isSupportedExtension,
   parseCreativeFilename,
+  parseDateString,
   parseProjectFolderPrefix,
   sanitizeFolderName,
 } from '../src/shared/parser';
@@ -194,6 +195,45 @@ function stripLeadingVersionPrefix(name: string): string {
   return current;
 }
 
+const TRAILING_REV_RE = /[-_]R\d+(?:[-_]\d+)?$/i;
+const TRAILING_VER_RE = /[-_]V\d+(?:[-_]\d+)?$/i;
+const TRAILING_DATE_RE = /[-_](\d{1,2})[-_]?([A-Za-z]{3,9})[-_]?(\d{4}|\d{2})$/;
+const TRAILING_DIM_RE = /[-_]\d+(?:\.\d+)?\s*[xX×]\s*\d+(?:\.\d+)?\s*(?:px|in|ft)?$/i;
+
+function stripTrailingArchiveMetadata(rawStem: string): {
+  cleaned: string;
+  dateStr: string | null;
+  dateTimestamp: number;
+} {
+  let remaining = rawStem.trim();
+  let dateStr: string | null = null;
+  let dateTimestamp = 0;
+
+  remaining = remaining.replace(TRAILING_REV_RE, '');
+  remaining = remaining.replace(TRAILING_VER_RE, '');
+
+  const dateMatch = remaining.match(TRAILING_DATE_RE);
+  if (dateMatch) {
+    const parsedDate = parseDateString(`${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`);
+    if (parsedDate) {
+      dateStr = parsedDate.normalized;
+      dateTimestamp = parsedDate.timestamp;
+      remaining = remaining.slice(0, dateMatch.index);
+      // Strip optional short designer code immediately before date (2-4 letters)
+      remaining = remaining.replace(/[-_][A-Za-z]{2,4}$/, '');
+    }
+  }
+
+  remaining = remaining.replace(TRAILING_DIM_RE, '');
+  remaining = remaining.replace(/[-_]+$/, '').trim();
+
+  return {
+    cleaned: remaining || rawStem.trim(),
+    dateStr,
+    dateTimestamp,
+  };
+}
+
 /**
  * Reads and analyzes a ZIP archive without extracting it, determining:
  * - Whether it looks like a Canva Project or General Project
@@ -220,6 +260,7 @@ export async function analyzeZipArchive(
   let parsedFilesCount = 0;
   let canvaParsedCount = 0;
   let canvaFolderDetected = false;
+  let canvaLinksDetected = false;
   let canvaPageStyleCount = 0;
 
   const clientVotes = new Map<string, { value: string; count: number }>();
@@ -257,6 +298,9 @@ export async function analyzeZipArchive(
       }
     }
 
+    if (fileName.toLowerCase() === 'canva-links.txt') {
+      canvaLinksDetected = true;
+    }
     if (ancestorFolders.some((f) => isCanvaFolderName(f))) {
       canvaFolderDetected = true;
     }
@@ -313,7 +357,12 @@ export async function analyzeZipArchive(
       addVote(projectVotes, parsedZip.projectName, 1);
     }
   } else {
-    const zipPrefix = parseProjectFolderPrefix(strippedZipStem);
+    const cleanedZipMeta = stripTrailingArchiveMetadata(strippedZipStem);
+    if (cleanedZipMeta.dateStr && cleanedZipMeta.dateTimestamp > latestDateTs) {
+      latestDateTs = cleanedZipMeta.dateTimestamp;
+      latestDateStr = cleanedZipMeta.dateStr;
+    }
+    const zipPrefix = parseProjectFolderPrefix(cleanedZipMeta.cleaned);
     if (zipPrefix) {
       if (zipPrefix.clientName.toLowerCase() !== CANVA_DESIGNS_CLIENT.toLowerCase()) {
         addVote(clientVotes, zipPrefix.clientName, 1);
@@ -336,6 +385,9 @@ export async function analyzeZipArchive(
   const detectionReasons: string[] = [];
   if (zipNameHasCanva) {
     detectionReasons.push('ZIP filename references Canva');
+  }
+  if (canvaLinksDetected) {
+    detectionReasons.push('Contains canva-links.txt');
   }
   if (canvaFolderDetected) {
     detectionReasons.push('Contains a Canva folder');
@@ -376,7 +428,8 @@ export async function analyzeZipArchive(
   // Resolve project name
   let detectedProjectName = pickMostFrequent(projectVotes);
   if (!detectedProjectName) {
-    detectedProjectName = sanitizeFolderName(zipStem) || 'Imported Project';
+    const fallbackMeta = stripTrailingArchiveMetadata(strippedZipStem);
+    detectedProjectName = sanitizeFolderName(fallbackMeta.cleaned) || sanitizeFolderName(zipStem) || 'Imported Project';
   }
 
   return {

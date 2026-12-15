@@ -170,7 +170,9 @@ export const FileCard: React.FC<FileCardProps> = React.memo(({
                     : `R${file.parsed.revision}`}
                 </span>
               )}
-              <DesignerBadge code={file.parsed.designerCode} fullName={designerFull} />
+              {file.parsed.designerCode && (
+                <DesignerBadge code={file.parsed.designerCode} fullName={designerFull} />
+              )}
             </>
           ) : (
             onOpenNamingAssistant && (
@@ -297,7 +299,9 @@ export const FileCard: React.FC<FileCardProps> = React.memo(({
           {file.parsed ? (
             <>
               <div className="flex items-center gap-1.5">
-                <DesignerBadge code={file.parsed.designerCode} fullName={designerFull} />
+                {file.parsed.designerCode && (
+                  <DesignerBadge code={file.parsed.designerCode} fullName={designerFull} />
+                )}
                 {file.parsed.dimensions && (
                   <span className="rounded-[6px] bg-[#a4a7aa] px-2 py-0.5 text-[10px] font-bold tabular-nums text-white">
                     {file.parsed.dimensions}

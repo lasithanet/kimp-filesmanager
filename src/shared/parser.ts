@@ -841,7 +841,7 @@ export function parseCreativeFilename(
     }
   }
 
-  // 4. Date & 5. Designer Short Name (Required)
+  // 4. Date & 5. Designer Short Name (Required unless Dimensions directly precede Date)
   let parsedDate: { normalized: string; timestamp: number } | null = null;
   let designerCode = '';
 
@@ -852,9 +852,12 @@ export function parseCreativeFilename(
     remaining = remaining.slice(0, dateMatch.index);
 
     const designerMatch = remaining.match(DESIGNER_REGEX);
-    if (!designerMatch) return null;
-    designerCode = designerMatch[1].toUpperCase();
-    remaining = remaining.slice(0, designerMatch.index);
+    if (designerMatch) {
+      designerCode = designerMatch[1].toUpperCase();
+      remaining = remaining.slice(0, designerMatch.index);
+    } else if (!DIMENSIONS_REGEX.test(remaining)) {
+      return null;
+    }
   } else {
     // Fallback for files with extra descriptive suffixes after the valid {Designer}[-_]{Date} prefix
     // e.g. Printsandvinyl_Talkin Tacos Food Display_44x11in_LM_25-Nov-2026-Quick Glance Build Guide-All-01-V1.jpg
@@ -1014,7 +1017,14 @@ export function parseCreativeFilename(
       // Case D: Filename has NO client prefix (single segment, or accidental R#/V#/Page# prefix)
       if ((!clientName || !projectName) && !fileClient) {
         clientName = folderHint.clientName;
-        projectName = folderHint.projectName || fileProject || remaining;
+        let fallbackProject = fileProject || remaining;
+        if (!folderHint.projectName && fileProject) {
+          const strippedClientLead = matchLeadingSegment(fileProject, folderHint.clientName);
+          if (strippedClientLead && strippedClientLead.rest) {
+            fallbackProject = strippedClientLead.rest;
+          }
+        }
+        projectName = folderHint.projectName || fallbackProject;
       }
 
       // Case E: Folder name and file name do NOT match for the client naming ->

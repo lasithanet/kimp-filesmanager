@@ -883,4 +883,40 @@ describe('parseCreativeFilename (flexible right-to-left parser)', () => {
       );
     }
   });
+
+  it('parses Canva/dimensions-before-date filenames without a designer short code cleanly', () => {
+    const res = parseCreativeFilename('CPVM_Telus Weekend 17-20_1080x1350px_15-Dec-2026.png');
+    expect(res).not.toBeNull();
+    expect(res?.clientName).toBe('CPVM');
+    expect(res?.projectName).toBe('Telus Weekend 17-20');
+    expect(res?.dimensions).toBe('1080x1350px');
+    expect(res?.designerCode).toBe('');
+    expect(res?.dateStr).toBe('15-Dec-2026');
+
+    const ctx = extractFolderContext([
+      'December-2026',
+      '15-December-2026',
+      'CPVM',
+      'Telus Weekend 17-20',
+    ]);
+    const canvaPrefixed = parseCreativeFilename(
+      'V1-CPVM_Telus Weekend 17-20_1080x1350px_15-Dec-2026.png',
+      ctx
+    );
+    expect(canvaPrefixed).not.toBeNull();
+    expect(canvaPrefixed?.clientName).toBe('CPVM');
+    expect(canvaPrefixed?.projectName).toBe('Telus Weekend 17-20');
+    expect(canvaPrefixed?.dimensions).toBe('1080x1350px');
+    expect(canvaPrefixed?.dateStr).toBe('15-Dec-2026');
+    expect(canvaPrefixed?.isCanva).toBe(true);
+
+    // Client folder without project subfolder still strips repeated client prefix after V1-
+    const clientOnlyCtx = extractFolderContext(['December-2026', '15-December-2026', 'CPVM']);
+    const clientOnlyParsed = parseCreativeFilename(
+      'V1-CPVM_Telus Weekend 17-20_1080x1350px_15-Dec-2026.png',
+      clientOnlyCtx
+    );
+    expect(clientOnlyParsed?.clientName).toBe('CPVM');
+    expect(clientOnlyParsed?.projectName).toBe('Telus Weekend 17-20');
+  });
 });

@@ -178,7 +178,7 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
     }
 
     const { clientName, designerCode, dateStr, dateTimestamp } = file.parsed;
-    globalDesigners.add(designerCode);
+    if (designerCode) globalDesigners.add(designerCode);
     globalDateMap.set(dateStr, dateTimestamp);
 
     const bucket = getOrCreateClientBucket(clientName);
@@ -586,7 +586,7 @@ export function buildWorkspaceHierarchy(scan: WorkspaceScanResult): WorkspaceHie
     }
 
     for (const f of pc.structuredFiles) {
-      if (f.parsed) clientDesigners.add(f.parsed.designerCode);
+      if (f.parsed?.designerCode) clientDesigners.add(f.parsed.designerCode);
       if (f.extensionUpper) clientExtensions.add(f.extensionUpper);
       if (f.mtimeMs > lastModifiedMs) lastModifiedMs = f.mtimeMs;
     }
@@ -713,7 +713,7 @@ function buildProjectSummary(params: {
 
   for (const file of files) {
     const p = file.parsed!;
-    designers.add(p.designerCode);
+    if (p.designerCode) designers.add(p.designerCode);
     extensions.add(p.extensionUpper);
     if (p.dimensions) dimensionsSet.add(p.dimensions);
 
@@ -826,7 +826,7 @@ function buildDateGroupSummary(
 
   for (const file of files) {
     const p = file.parsed!;
-    designers.add(p.designerCode);
+    if (p.designerCode) designers.add(p.designerCode);
     extensions.add(p.extensionUpper);
     if (p.dimensions) dimensionsSet.add(p.dimensions);
 
