@@ -121,6 +121,7 @@ export const App: React.FC = () => {
     fileType: '',
     date: '',
   });
+  const [savedSearchFilters, setSavedSearchFilters] = useState<FilterState | null>(null);
   const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('grouped');
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [dimensionFilter, setDimensionFilter] = useState<string>('');
@@ -208,6 +209,7 @@ export const App: React.FC = () => {
       activeRootRef.current = rootDir;
       setRoute({ kind: 'home' });
       setFilters({ search: '', designer: '', fileType: '', date: '' });
+      setSavedSearchFilters(null);
 
       try {
         await performScan(rootDir, false);
@@ -408,36 +410,19 @@ export const App: React.FC = () => {
       return [{ label: 'Home' }];
     }
 
-    const items: BreadcrumbItem[] = [
-      {
-        label: 'Home',
-        onClick: () => {
-          setFilters({ search: '', designer: '', fileType: '', date: '' });
-          setRoute({ kind: 'home' });
-        },
-      },
-    ];
-
     if (route.kind === 'settings') {
-      items.push({ label: 'Settings & Profiles' });
-      return items;
+      return [{ label: 'Settings & Profiles' }];
     }
 
     if (filtersAreActive) {
-      items.push({ label: 'Filtered Results' });
-      return items;
+      return [{ label: 'Filtered Results' }];
     }
 
-    items.push({
-      label: 'All Clients',
-      onClick:
-        route.kind === 'clients'
-          ? undefined
-          : () => {
-              setFilters({ search: '', designer: '', fileType: '', date: '' });
-              setRoute({ kind: 'clients' });
-            },
-    });
+    if (route.kind === 'clients') {
+      return [{ label: 'All Clients' }];
+    }
+
+    const items: BreadcrumbItem[] = [];
 
     if (activeClient) {
       items.push({
@@ -1226,19 +1211,23 @@ export const App: React.FC = () => {
         isWatching={isWatching}
         onGoHome={() => {
           setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setSavedSearchFilters(null);
           setRoute({ kind: 'home' });
         }}
         onGoAllClients={() => {
           setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setSavedSearchFilters(null);
           setRoute({ kind: 'clients' });
         }}
         onSelectClient={(client) => {
           setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setSavedSearchFilters(null);
           setRoute({ kind: 'client', clientId: client.id });
         }}
         onSelectRootFolder={handleSelectRootFolder}
         onOpenSettings={() => {
           setFilters({ search: '', designer: '', fileType: '', date: '' });
+          setSavedSearchFilters(null);
           setRoute({ kind: 'settings' });
         }}
       />
@@ -1256,8 +1245,19 @@ export const App: React.FC = () => {
             if (route.kind === 'settings' && hasActiveFilters(next)) {
               setRoute({ kind: 'home' });
             }
+            if (hasActiveFilters(next)) {
+              setSavedSearchFilters(null);
+            }
             setFilters(next);
           }}
+          onBackToSearch={
+            savedSearchFilters && !filtersAreActive
+              ? () => {
+                  setFilters(savedSearchFilters);
+                  setSavedSearchFilters(null);
+                }
+              : undefined
+          }
           onRefresh={() => {
             if (activeRootRef.current) {
               void performScan(activeRootRef.current, false, true);
@@ -1284,10 +1284,12 @@ export const App: React.FC = () => {
               layout={layout}
               onChangeLayout={setLayout}
               onSelectClient={(client) => {
+                setSavedSearchFilters(filters);
                 setFilters({ search: '', designer: '', fileType: '', date: '' });
                 setRoute({ kind: 'client', clientId: client.id });
               }}
               onSelectProject={(clientName, project) => {
+                setSavedSearchFilters(filters);
                 setFilters({ search: '', designer: '', fileType: '', date: '' });
                 setRoute({
                   kind: 'project',

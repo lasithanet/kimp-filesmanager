@@ -245,7 +245,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,320px)] gap-4">
           {recentProjects.map(({ clientId, project }) => (
             <div
               key={project.id}
@@ -362,7 +362,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-4">
           {recentClients.map((client) => (
             <div
               key={client.id}

@@ -171,7 +171,7 @@ export const ClientGrid: React.FC<ClientGridProps> = ({
       </div>
 
       {/* Level 1: Paginated Client Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-4">
         {paginatedClients.map((client) => (
           <div
             key={client.id}

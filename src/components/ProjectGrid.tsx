@@ -276,7 +276,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
         </div>
 
         {visibleProjects.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,320px)] gap-4">
             {visibleProjects.map((project) => {
               const isManualCanva = canvaProjectIds.has(project.id);
               const isCanvaProject = project.isCanva || isManualCanva;
@@ -402,7 +402,7 @@ export const ProjectGrid: React.FC<ProjectGridProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Custom Subfolders
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-3">
             {client.customSubfolders.map((folder) => (
               <div
                 key={folder.fullPath}

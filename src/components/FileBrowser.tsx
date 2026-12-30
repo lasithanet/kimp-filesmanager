@@ -110,22 +110,85 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     <div className="space-y-6" onClick={selection.handleBackgroundClick}>
       {/* Header + Quick Drag-Out Dock & View Mode / Layout Toggles */}
       <div className="space-y-3">
-        <div className="min-w-0">
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <span className="rounded-[8px] bg-[#055949] px-2.5 py-1 text-xs font-extrabold tabular-nums text-white">
-              Highest: {dateGroup.highestLabel}
-            </span>
-            {dateGroup.designers.map((code) => (
-              <DesignerBadge
-                key={code}
-                code={code}
-                fullName={designerMappings[code]}
-              />
-            ))}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="rounded-[8px] bg-[#055949] px-2.5 py-1 text-xs font-extrabold tabular-nums text-white">
+                Highest: {dateGroup.highestLabel}
+              </span>
+              {dateGroup.designers.map((code) => (
+                <DesignerBadge
+                  key={code}
+                  code={code}
+                  fullName={designerMappings[code]}
+                />
+              ))}
+            </div>
+            <h1 className="text-2xl font-extrabold tracking-tight tabular-nums text-[#0d211e]">
+              {dateGroup.dateStr}
+            </h1>
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight tabular-nums text-[#0d211e]">
-            {dateGroup.dateStr}
-          </h1>
+
+          {/* Right-Side Segmented Controls */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {/* Grouped vs Flat */}
+            <div className="inline-flex rounded-[10px] bg-[#e8eded] p-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('grouped')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
+                  viewMode === 'grouped'
+                    ? 'bg-[#1a9383] text-white'
+                    : 'text-[#4c5f5c] hover:text-[#055949]'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Version / Rev
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('flat')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
+                  viewMode === 'flat'
+                    ? 'bg-[#1a9383] text-white'
+                    : 'text-[#4c5f5c] hover:text-[#055949]'
+                }`}
+              >
+                <AlignJustify className="h-3.5 w-3.5" />
+                Flat
+              </button>
+            </div>
+
+            {/* Grid vs List */}
+            <div className="inline-flex rounded-[10px] bg-[#e8eded] p-1.5">
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => onChangeLayout('grid')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
+                  layout === 'grid'
+                    ? 'bg-[#1a9383] text-white'
+                    : 'text-[#4c5f5c] hover:text-[#055949]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Grid
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => onChangeLayout('list')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
+                  layout === 'list'
+                    ? 'bg-[#1a9383] text-white'
+                    : 'text-[#4c5f5c] hover:text-[#055949]'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                List
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -137,103 +200,40 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         </div>
       </div>
 
-      {/* Dimension Filter Strip & View Mode / Layout Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {dateGroup.dimensionsList.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5d6b69]">
-              <Maximize2 className="h-3.5 w-3.5 text-[#1a9383]" />
-              Dimensions:
-            </span>
+      {/* Dimension Filter Strip */}
+      {dateGroup.dimensionsList.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5d6b69]">
+            <Maximize2 className="h-3.5 w-3.5 text-[#1a9383]" />
+            Dimensions:
+          </span>
+          <button
+            type="button"
+            onClick={() => onChangeDimension('')}
+            className={`rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors ${
+              activeDim === ''
+                ? 'bg-[#1a9383] text-white'
+                : 'bg-[#e8eded] text-[#4c5f5c] hover:bg-[#dce5e4]'
+            }`}
+          >
+            All Sizes
+          </button>
+          {dateGroup.dimensionsList.map((dim) => (
             <button
+              key={dim}
               type="button"
-              onClick={() => onChangeDimension('')}
-              className={`rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors ${
-                activeDim === ''
-                  ? 'bg-[#1a9383] text-white'
-                  : 'bg-[#e8eded] text-[#4c5f5c] hover:bg-[#dce5e4]'
+              onClick={() => onChangeDimension(activeDim === dim ? '' : dim)}
+              className={`rounded-[8px] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                activeDim === dim
+                  ? 'bg-[#055949] text-white'
+                  : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#e2f2ef]'
               }`}
             >
-              All Sizes
+              {dim}
             </button>
-            {dateGroup.dimensionsList.map((dim) => (
-              <button
-                key={dim}
-                type="button"
-                onClick={() => onChangeDimension(activeDim === dim ? '' : dim)}
-                className={`rounded-[8px] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                  activeDim === dim
-                    ? 'bg-[#055949] text-white'
-                    : 'bg-[#e8eded] text-[#0d211e] hover:bg-[#e2f2ef]'
-                }`}
-              >
-                {dim}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Right-Side Segmented Controls */}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {/* Grouped vs Flat */}
-          <div className="inline-flex rounded-[10px] bg-[#e8eded] p-1.5">
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('grouped')}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
-                viewMode === 'grouped'
-                  ? 'bg-[#1a9383] text-white'
-                  : 'text-[#4c5f5c] hover:text-[#055949]'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              Version / Rev
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('flat')}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
-                viewMode === 'flat'
-                  ? 'bg-[#1a9383] text-white'
-                  : 'text-[#4c5f5c] hover:text-[#055949]'
-              }`}
-            >
-              <AlignJustify className="h-3.5 w-3.5" />
-              Flat
-            </button>
-          </div>
-
-          {/* Grid vs List */}
-          <div className="inline-flex rounded-[10px] bg-[#e8eded] p-1.5">
-            <button
-              type="button"
-              aria-label="Grid view"
-              onClick={() => onChangeLayout('grid')}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
-                layout === 'grid'
-                  ? 'bg-[#1a9383] text-white'
-                  : 'text-[#4c5f5c] hover:text-[#055949]'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Grid
-            </button>
-            <button
-              type="button"
-              aria-label="List view"
-              onClick={() => onChangeLayout('list')}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-3 py-2 text-xs font-bold transition-colors ${
-                layout === 'list'
-                  ? 'bg-[#1a9383] text-white'
-                  : 'text-[#4c5f5c] hover:text-[#055949]'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              List
-            </button>
-          </div>
+          ))}
         </div>
-      </div>
+      )}
 
       {/* Grouped by Version -> Revision (plus Standard / Unversioned and Base tags) */}
       {viewMode === 'grouped' ? (
@@ -247,7 +247,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             <div
               className={
                 isSingleFilePerVersion
-                  ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                  ? 'grid grid-cols-[repeat(auto-fill,240px)] gap-5'
                   : 'space-y-7'
               }
             >
@@ -291,7 +291,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                             className={
                               isSingleFilePerVersion
                                 ? 'grid grid-cols-1 gap-4'
-                                : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                                : 'grid grid-cols-[repeat(auto-fill,240px)] gap-4'
                             }
                           >
                             {revGroup.files.map((file) => (
@@ -335,7 +335,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
           );
         })()
       ) : layout === 'grid' ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-4">
           {filteredFlatFiles.map((file) => (
             <FileCard
               key={file.id}

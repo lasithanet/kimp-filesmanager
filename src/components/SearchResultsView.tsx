@@ -106,7 +106,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Matching Clients
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-3">
             {clients.map((client) => (
               <button
                 key={client.id}
@@ -139,7 +139,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Matching Projects
           </h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,320px)] gap-3">
             {projects.map((project) => (
               <button
                 key={project.id}
@@ -187,7 +187,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             Matching Files
           </h2>
           {layout === 'grid' ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-4">
               {files.map((file) => (
                 <FileCard
                   key={file.id}

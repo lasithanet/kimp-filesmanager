@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ChevronRight,
   Search,
   X,
@@ -29,6 +30,7 @@ interface TopBarProps {
   onRefresh: () => void;
   onImportZip: () => void;
   onUploadFiles: () => void;
+  onBackToSearch?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -41,6 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRefresh,
   onImportZip,
   onUploadFiles,
+  onBackToSearch,
 }) => {
   const filtersActive = hasActiveFilters(filters);
   const [scanProgress, setScanProgress] = useState<ScanProgressPayload | null>(null);
@@ -85,7 +88,18 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="shrink-0 bg-[#f8fbfa] px-7 pb-4 pt-5">
       {/* Row 1: Breadcrumbs & Refresh */}
       <div className="mb-3.5 flex items-center justify-between gap-4">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {onBackToSearch && (
+            <button
+              type="button"
+              onClick={onBackToSearch}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#e2f2ef] px-2.5 py-1 text-xs font-bold text-[#055949] transition-colors hover:bg-[#1a9383] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to results
+            </button>
+          )}
+          <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
             return (
@@ -113,7 +127,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               </React.Fragment>
             );
           })}
-        </nav>
+          </nav>
+        </div>
 
         <div className="flex shrink-0 items-center gap-2">
           {isScanning && (

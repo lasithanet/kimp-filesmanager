@@ -19,6 +19,110 @@ import { DesignerBadge } from './Tooltip';
 import { FormatChip } from './FormatTile';
 import { FolderActionsBar } from './FolderActionsBar';
 
+const PREVIEW_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png']);
+
+interface DateCardProps {
+  dateGroup: DateGroupSummary;
+  isFirst: boolean;
+  designerMappings: Record<string, string>;
+  onSelectDate: (dateGroup: DateGroupSummary) => void;
+}
+
+const DateCard: React.FC<DateCardProps> = ({
+  dateGroup,
+  isFirst,
+  designerMappings,
+  onSelectDate,
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const previewFile = useMemo(() => {
+    return dateGroup.files.find((f) => PREVIEW_IMAGE_EXTS.has(f.extension.toLowerCase())) ?? null;
+  }, [dateGroup.files]);
+
+  const previewUrl =
+    previewFile && !imgFailed && typeof window.kimp !== 'undefined'
+      ? window.kimp.getMediaUrl(previewFile.fullPath, previewFile.mtimeMs, true)
+      : '';
+
+  return (
+    <div
+      onClick={() => onSelectDate(dateGroup)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelectDate(dateGroup);
+        }
+      }}
+      className="group flex cursor-pointer flex-col justify-between rounded-[12px] bg-white p-5 transition-colors duration-150 hover:bg-[#edf7f5]"
+    >
+      <div>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div
+            className={`flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors ${
+              isFirst
+                ? 'bg-[#1a9383] text-white'
+                : 'bg-[#e2f2ef] text-[#055949] group-hover:bg-[#1a9383] group-hover:text-white'
+            }`}
+          >
+            <Folder className="h-5 w-5" />
+          </div>
+          <span className="rounded-[8px] bg-[#e2f2ef] px-2.5 py-1 text-xs font-extrabold tabular-nums text-[#055949]">
+            Highest: {dateGroup.highestLabel}
+          </span>
+        </div>
+
+        {previewUrl && (
+          <div className="mb-3 h-28 w-full overflow-hidden rounded-[8px] bg-[#f4f6f6]">
+            <img
+              src={previewUrl}
+              alt={previewFile?.name ?? 'Preview'}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+            />
+          </div>
+        )}
+
+        <h3 className="text-lg font-extrabold tabular-nums text-[#0d211e] group-hover:text-[#055949]">
+          {dateGroup.dateStr}
+        </h3>
+        <p className="mt-0.5 text-xs font-medium text-[#5d6b69]">
+          {formatHumanDate(dateGroup.dateStr)}
+        </p>
+
+        <div className="mt-4 flex items-center justify-between rounded-[8px] bg-[#f4f6f6] px-3 py-2 transition-colors group-hover:bg-white">
+          <span className="text-xs font-semibold text-[#5d6b69]">Files on date</span>
+          <span className="text-base font-extrabold tabular-nums text-[#055949]">
+            {dateGroup.fileCount}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {dateGroup.designers.map((code) => (
+            <DesignerBadge
+              key={code}
+              code={code}
+              fullName={designerMappings[code]}
+            />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {dateGroup.extensions.slice(0, 4).map((ext) => (
+            <FormatChip key={ext} extensionUpper={ext} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface DateGridProps {
   project: ProjectSummary;
   hierarchy: WorkspaceHierarchy;
@@ -247,69 +351,15 @@ export const DateGrid: React.FC<DateGridProps> = ({
             </div>
           </div>
         ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-4">
           {visibleDates.map((dateGroup, index) => (
-            <div
+            <DateCard
               key={dateGroup.id}
-              onClick={() => onSelectDate(dateGroup)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectDate(dateGroup);
-                }
-              }}
-              className="group flex cursor-pointer flex-col justify-between rounded-[12px] bg-white p-5 transition-colors duration-150 hover:bg-[#edf7f5]"
-            >
-              <div>
-                <div className="mb-4 flex items-center justify-between gap-2">
-                  <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors ${
-                      index === 0
-                        ? 'bg-[#1a9383] text-white'
-                        : 'bg-[#e2f2ef] text-[#055949] group-hover:bg-[#1a9383] group-hover:text-white'
-                    }`}
-                  >
-                    <Folder className="h-5 w-5" />
-                  </div>
-                  <span className="rounded-[8px] bg-[#e2f2ef] px-2.5 py-1 text-xs font-extrabold tabular-nums text-[#055949]">
-                    Highest: {dateGroup.highestLabel}
-                  </span>
-                </div>
-
-                <h3 className="text-lg font-extrabold tabular-nums text-[#0d211e] group-hover:text-[#055949]">
-                  {dateGroup.dateStr}
-                </h3>
-                <p className="mt-0.5 text-xs font-medium text-[#5d6b69]">
-                  {formatHumanDate(dateGroup.dateStr)}
-                </p>
-
-                <div className="mt-4 flex items-center justify-between rounded-[8px] bg-[#f4f6f6] px-3 py-2 transition-colors group-hover:bg-white">
-                  <span className="text-xs font-semibold text-[#5d6b69]">Files on date</span>
-                  <span className="text-base font-extrabold tabular-nums text-[#055949]">
-                    {dateGroup.fileCount}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {dateGroup.designers.map((code) => (
-                    <DesignerBadge
-                      key={code}
-                      code={code}
-                      fullName={designerMappings[code]}
-                    />
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  {dateGroup.extensions.slice(0, 4).map((ext) => (
-                    <FormatChip key={ext} extensionUpper={ext} />
-                  ))}
-                </div>
-              </div>
-            </div>
+              dateGroup={dateGroup}
+              isFirst={index === 0}
+              designerMappings={designerMappings}
+              onSelectDate={onSelectDate}
+            />
           ))}
         </div>
         )}
@@ -321,7 +371,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Project Subfolders
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-3">
             {project.customSubfolders.map((folder) => (
               <div
                 key={folder.fullPath}
@@ -373,7 +423,7 @@ export const DateGrid: React.FC<DateGridProps> = ({
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#5d6b69]">
             Uncategorized Files
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-3">
             <div
               onClick={onOpenUncategorized}
               role="button"
